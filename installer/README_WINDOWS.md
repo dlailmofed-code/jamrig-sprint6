@@ -1,34 +1,32 @@
-# jamrig — حزمة Windows
+# jamrig — Windows x64 setup
 
-## ما الذي يثبته ملف الإعداد؟
+## What the setup executable does
 
-ملف `jamrig-setup-x64.exe` يثبت التطبيق بواجهة رسومية، وبيئة التشغيل المضمّنة، وFFmpeg/FFprobe اللذين يحتاجهما الرندر. لا يحتاج المستخدم إلى تثبيت Python أو FFmpeg يدويًا. يتضمن البناء الافتراضي faster-whisper للتفريغ وpyttsx3 لربط أصوات Windows المحلية.
+`jamrig-setup-x64.exe` installs the JAMRIG desktop app, its Python/PySide6 runtime, faster-whisper and FFmpeg/FFprobe. It then starts a required bilingual first-run setup before Inno Setup can report success. The setup checks disk space, detects Ollama, installs it from the official HTTPS endpoint only when needed, rejects an invalid or unexpected Authenticode signer, starts the local service, and waits for `http://127.0.0.1:11434/api/tags` to respond.
 
-يحتوي معالج التثبيت على اختيار مستقل لتنزيل وتثبيت [Ollama من صفحة التنزيل الرسمية](https://ollama.com/download/windows). يظهر خيار التثبيت للمستخدم قبل بدء الإعداد ويمكن إلغاء تحديده. إذا وافق المستخدم، ينزّل المثبّت البرنامج الرسمي، ويتحقق من توقيعه الرقمي، ثم يشغّله كتثبيت للمستخدم. عند فشل التنزيل أو التوقيع يعرض تحذيرًا ويكمل تثبيت jamrig؛ يمكن تثبيت Ollama لاحقًا. راجع [متطلبات Ollama الرسمية لـ Windows](https://docs.ollama.com/windows)؛ يحتاج Ollama إلى Windows 10 22H2 أو أحدث ومساحة إضافية للنماذج.
+It then downloads and verifies these required local models:
 
-أوزان الذكاء الاصطناعي ليست جزءًا من ملف الإعداد لأنها كبيرة. مدير النماذج يعرض ثلاثة مساعدين محليين حسب الدور: `deepseek-r1:8b` للتخطيط (نحو 5.2 GB)، و`qwen3-vl:4b` لتحليل المشاهد (نحو 3.3 GB)، و`qwen2.5:3b` للترجمة العربية/الإنجليزية (نحو 1.9 GB). كل نموذج اختياري ومنفصل، ولا يُنزّل إلا بعد موافقة المستخدم. راجع [دليل الأدوار والأحجام والتراخيص](../docs/LOCAL_AI_MODELS_AR.md) قبل التنزيل. ويطلب التطبيق موافقة منفصلة قبل تنزيل أوزان Whisper لأول تفريغ. لا تُرسل الفيديوهات أو التفريغات إلى خدمة سحابية عبر هذه الميزات؛ استدلال Ollama يجري محليًا على الجهاز.
+- `deepseek-r1:8b` for planning and reasoning.
+- `qwen3-vl:4b` for image and video scene analysis.
+- `qwen2.5:3b` for translation and language tasks.
+- Whisper `large-v3-turbo` weights in the CTranslate2 format.
 
-## الدبلجة وأصوات Windows
+The studio does not open and the installer does not report successful completion unless the API lists the three required Ollama tags, all four required Whisper files match their stored SHA-256 fingerprints, and `faster-whisper` loads the model from its local path. If a download is interrupted, restart JAMRIG setup and retry; Ollama and Hugging Face Hub retain resumable download state. Completed models are detected and are not pulled again. A missing, incomplete, or hash-mismatched Whisper file causes setup to repair the local weights instead of allowing a first-transcription download.
 
-يترجم التطبيق المقاطع صوتيًا محليًا ثم يستخدم صوت SAPI المثبت في Windows للغة المختارة. اختر العربية أو الإنجليزية في إعدادات الكلام؛ إذا لم يجد التطبيق صوتًا مناسبًا، أضف حزمة/صوت الكلام من إعدادات Windows ثم أعد تشغيل jamrig. تختلف الأصوات المتاحة وجودتها حسب إصدار Windows وحزم اللغة المثبتة. ملف Full Original يبقى نسخة مطابقة من المصدر؛ الدبلجة تُطبّق على نسخ المنصات والمقاطع القصيرة.
+The Whisper model is stored at `%LOCALAPPDATA%\jamrig\models\whisper\large-v3-turbo`. Ollama uses its actual `OLLAMA_MODELS` environment setting, or its per-user default under `%USERPROFILE%\.ollama\models`. Existing user data is not removed automatically.
 
-يمكن اختيار النص الظاهر بشكل مستقل: كما نُطق، عربي، إنجليزي، أو الأصل مع الترجمة للغة الأخرى. خيار الدبلجة مستقل ويمكن تعطيله. الترجمة الآلية قد تخطئ في المصطلحات أو الأسماء أو الكلام المتداخل؛ راجع ملفات الترجمة والصوت قبل النشر.
+## First-run requirements
 
-## تغطية الألفاظ غير المرغوبة في الصوت
+- Windows 10 22H2 or Windows 11, x64.
+- Internet access during setup. Model inference after setup runs locally.
+- Sufficient free space on every involved drive. JAMRIG reads the model manifests and Hub file metadata before downloading, verifies reusable Ollama blobs by SHA-256, and adds a safety reserve. The Ollama application allowance is checked on its per-user `%LOCALAPPDATA%\Programs\Ollama` installation drive, separate from model storage. If space is short, the setup reports the affected path plus required and available space, stops before downloads, and offers a retry.
+- The downloads are large and may take a long time on a slow connection. No AI models are included inside the setup executable.
 
-اختر **نغمة بطة** أو **صفارة** أو **كتم الصوت** من قائمة مؤثر التغطية. القائمة الافتراضية قابلة للتحرير وتضم كلمات/عبارات عربية وإنجليزية مثل `فك` و`fuck` و`يا كلب`، ويمكن إضافة كلمات مفصولة بفواصل. عند تشغيل هذا الخيار، يفعّل التطبيق تفريغ Whisper تلقائيًا ثم يستبدل توقيت الكلمة المكتشفة بالمؤثر؛ لا يحتاج هذا إلى نموذج Ollama جديد. يطبق على النسخة المنقحة ومخرجات المنصات والمقاطع القصيرة، بما فيها الصوت المدبلج. **Full Original يبقى نسخة مطابقة من المصدر بلا كتم أو نغمة.** قد يخطئ Whisper أو لا يلتقط بعض الكلمات؛ استمع إلى النتيجة قبل النشر.
+The application can run Whisper on CUDA when available and falls back to CPU when CUDA initialization fails. CPU transcription may take longer. Windows speech voices for optional dubbing are supplied by Windows and are not included here.
 
-## متطلبات التشغيل
+## Build from source
 
-- Windows 10 22H2 أو Windows 11، إصدار 64-bit.
-- 4 GB مساحة على الأقل لملفات Ollama إذا وافق المستخدم على تثبيته. أوزان النماذج تحتاج مساحة إضافية؛ قد تصل عدة GB لكل نموذج.
-- اتصال بالإنترنت لتنزيل Ollama أو أوزان Whisper أو النماذج عند طلبها. بعد تنزيل النماذج، يعمل الاستدلال محليًا.
-- توفر صوتي Windows بالعربية أو الإنجليزية لاستخدام الدبلجة. هذا المورد تابع لنظام التشغيل ولا يُعاد توزيعه داخل التطبيق.
-- يمكن لـ Whisper الرجوع إلى CPU إذا لم تتوفر CUDA؛ المعالجة حينها أبطأ.
-
-## بناء المثبّت من المصدر
-
-على Windows 10/11 x64، ثبّت Python 3.11 x64 وInno Setup 6 ثم شغّل PowerShell من جذر المستودع:
+On Windows 10/11 x64, install Python 3.11 x64 and Inno Setup 6. Then run PowerShell from the repository root:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -36,24 +34,25 @@ $env:JAMRIG_VERSION = "0.5.0-beta2"
 .\installer\build_windows.ps1
 ```
 
-ينشئ السكربت مجلد `dist\jamrig`، وينزّل FFmpeg Essentials مثبتًا ببصمة SHA-256، ثم ينتج:
+The build runs Python tests, packages the default Whisper/faster-whisper dependencies, downloads FFmpeg/FFprobe with SHA-256 verification, builds the Inno Setup installer, and records `jamrig-setup-x64.exe.sha256`, `build-info.json`, and `build-windows.log` under `dist\installer`. If Inno Setup is unavailable, the build fails instead of claiming an installer was produced. `-SkipWhisper` is for a portable developer build only; it intentionally does not produce the all-in-one installer.
+
+Expected output:
 
 ```text
 dist\installer\jamrig-setup-x64.exe
+dist\installer\jamrig-setup-x64.exe.sha256
+dist\installer\build-info.json
+dist\installer\build-windows.log
 ```
 
-إذا لم يوجد Inno Setup 6، يظل المجلد المحمول متاحًا في `dist\jamrig` دون ملف إعداد.
+See [the Arabic first-run setup and troubleshooting guide](../docs/WINDOWS_FIRST_RUN_AR.md). Source users may still open **Manage local AI models** and choose individual downloads; only the packaged Windows installer makes the full setup mandatory.
 
-## التنزيل والتحقق
+## Download integrity and licenses
 
-ستكون صفحة الإصدار في GitHub هي مصدر التنزيل. يتضمن كل إصدار ملف `jamrig-setup-x64.exe` وملف بصمة `jamrig-setup-x64.exe.sha256`. بعد التنزيل، يمكن التحقق من البصمة في PowerShell:
+The GitHub Release page is the distribution source. Verify the setup file using PowerShell:
 
 ```powershell
 Get-FileHash .\jamrig-setup-x64.exe -Algorithm SHA256
 ```
 
-قارن الناتج بالقيمة الموجودة في ملف `.sha256`. إذا عرض Windows تحذير SmartScreen، فالملف غير موقّع بشهادة ناشر تجارية في الوقت الحالي؛ تحقق من رابط الإصدار وبصمة SHA-256 قبل التشغيل.
-
-## التراخيص
-
-يحزم التطبيق FFmpeg/FFprobe المبنيين بتراخيص منفصلة عن ترخيص المشروع، وتُحفظ إشعارات المصدر ومعلومات البصمة داخل المجلد المثبت. يُنزّل Ollama من مصدره الرسمي فقط وبموافقة المستخدم، ولا يُضمّن داخل مثبت jamrig. راجع `THIRD_PARTY_NOTICES.md` وشروط كل مكوّن ونموذج قبل إعادة التوزيع التجاري.
+Compare the value with `jamrig-setup-x64.exe.sha256`. The JAMRIG setup itself is not commercially code-signed at present, so SHA-256 comparison does not replace a trusted publisher signature. Ollama's separately downloaded installer is Authenticode-validated before execution. Read `THIRD_PARTY_NOTICES.md` and each model's terms before redistribution or commercial use.

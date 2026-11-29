@@ -58,6 +58,14 @@ def test_pull_stream_reports_progress(monkeypatch):
     assert events == [("pulling model", 50, 100), ("success", None, None)]
 
 
+def test_pull_stream_without_success_is_reported_as_failure(monkeypatch):
+    response = FakeResponse(b'{"status":"pulling model","completed":100,"total":100}\n')
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: response)
+
+    with pytest.raises(RuntimeError, match="ended without a success response"):
+        OllamaLocalClient().pull_model("deepseek-r1:8b")
+
+
 def test_chat_uses_local_api_and_requests_immediate_unload(monkeypatch):
     seen = {}
 

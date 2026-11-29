@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.audio_censor import DEFAULT_CENSOR_TERMS
+from engine.first_run import run_first_run_setup, setup_is_ready
 from engine.local_models import LOCAL_MODEL_CATALOG, OllamaLocalClient
 from engine.pipeline import process_video
 from engine.translation import DEFAULT_TRANSLATION_MODEL
@@ -63,9 +64,9 @@ TEXT = {
         "models_role_vision": "لفهم إطارات المشاهد محليًا",
         "models_role_translation": "للترجمة المحلية إلى العربية والإنجليزية",
         "models_specs_note": "النماذج اختيارية وتُنزل بعد موافقتك. على بطاقة 8 GB لا تُشغّل نماذج كبيرة معًا؛ تُفرّغ الذاكرة بين المراحل.",
-        "models_space_low": "المساحة الحرة التقديرية على قرص تخزين Ollama ({free:.1f} GB) أقل من الحد الاحتياطي المقترح ({required:.1f} GB). تحقق من مساحة القرص قبل المتابعة.",
-        "models_space_note": "فحص المساحة تقريبي لمجلد Ollama الافتراضي؛ إذا غيّرت OLLAMA_MODELS فتأكد من مساحة ذلك القرص أيضًا.",
-        "models_space_error": "تعذر فحص المساحة الحرة: {error}. تحقق من القرص يدويًا قبل تنزيل النموذج.",
+        "models_space_low": "المساحة غير كافية: {error}",
+        "models_space_note": "الحجم المعروض تقريبي فقط؛ قبل التنزيل يفحص JAMRIG manifest الرسمي وحجم الملفات والمساحة على وجهة OLLAMA_MODELS الفعلية.",
+        "models_space_error": "تعذر فحص المساحة قبل التنزيل: {error}",
         "input_group": "ملفات ومجلد الإخراج",
         "input": "ملف الفيديو",
         "output": "مجلد النتائج",
@@ -161,9 +162,9 @@ TEXT = {
         "models_role_vision": "For local scene-frame analysis",
         "models_role_translation": "For local Arabic/English translation",
         "models_specs_note": "Models are optional and download only after confirmation. On an 8 GB GPU, avoid running large models together; memory is released between stages.",
-        "models_space_low": "Estimated free space on the Ollama model drive ({free:.1f} GB) is below the suggested buffer ({required:.1f} GB). Check disk space before continuing.",
-        "models_space_note": "The space check estimates Ollama's default folder; if OLLAMA_MODELS is customized, check that drive too.",
-        "models_space_error": "Could not check free disk space: {error}. Verify storage manually before downloading the model.",
+        "models_space_low": "Insufficient free space: {error}",
+        "models_space_note": "The displayed size is approximate; before pulling, JAMRIG checks the official registry manifest and free space on the actual OLLAMA_MODELS destination.",
+        "models_space_error": "Could not preflight free space before download: {error}",
         "input_group": "Video and output folder",
         "input": "Video file",
         "output": "Output folder",
@@ -345,6 +346,24 @@ class LocalModelManagerWorker(QObject):
             if self.action == "list":
                 self.models_ready.emit(client.list_models())
             elif self.action == "pull":
+                from engine.first_run import (
+                    DiskRequirement,
+                    _verified_ollama_blobs,
+                    check_disk_space,
+                    ollama_manifest_layers,
+                    ollama_models_dir,
+                )
+
+                storage = ollama_models_dir()
+                layers = ollama_manifest_layers(self.model)
+                existing_blobs = _verified_ollama_blobs(storage, layers)
+                missing_bytes = sum(
+                    size for digest, size in layers
+                    if existing_blobs.get(digest) != size
+                )
+                if missing_bytes:
+                    check_disk_space([DiskRequirement(storage, missing_bytes, f"Ollama model {self.model}")])
+
                 def report(status: str, completed: int | None, total: int | None) -> None:
                     percent = int(completed * 100 / total) if completed is not None and total else 0
                     self.progress.emit(status, percent)
@@ -423,25 +442,6 @@ class LocalModelManagerDialog(QDialog):
         self._refresh_models()
 
     def _confirm_pull(self, model: str, size: float) -> None:
-        storage = Path(os.environ.get("OLLAMA_MODELS", str(Path.home() / ".ollama" / "models"))).expanduser()
-        probe = storage
-        while not probe.exists() and probe.parent != probe:
-            probe = probe.parent
-        try:
-            free_gb = shutil.disk_usage(probe).free / (1024 ** 3)
-        except OSError as exc:
-            QMessageBox.warning(
-                self, self.text["models_title"],
-                self.text["models_space_error"].format(error=exc),
-            )
-            return
-        required_gb = size * 1.2
-        if free_gb < required_gb:
-            QMessageBox.warning(
-                self, self.text["models_title"],
-                self.text["models_space_low"].format(free=free_gb, required=required_gb),
-            )
-            return
         answer = QMessageBox.question(
             self, self.text["models_title"],
             self.text["models_download_confirm"].format(model=model, size=f"{size:.1f}"),
@@ -1193,11 +1193,222 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+FIRST_RUN_STAGES = (
+    "requirements", "storage", "ollama_detect", "ollama_install", "ollama_service",
+    "deepseek", "vision", "translation", "whisper", "verification", "launch",
+)
+FIRST_RUN_STAGE_LABELS = {
+    "ar": {
+        "requirements": "فحص متطلبات الجهاز",
+        "storage": "فحص مساحة التخزين على كل قرص",
+        "ollama_detect": "اكتشاف Ollama",
+        "ollama_install": "تثبيت Ollama الرسمي والتحقق من توقيعه",
+        "ollama_service": "تشغيل خدمة Ollama والتحقق من API المحلي",
+        "deepseek": "تنزيل DeepSeek R1 8B والتحقق منه",
+        "vision": "تنزيل Qwen3-VL 4B والتحقق منه",
+        "translation": "تنزيل Qwen2.5 3B والتحقق منه",
+        "whisper": "تنزيل أوزان Whisper واختبار تحميلها محليًا",
+        "verification": "التحقق النهائي من النماذج والملفات",
+        "launch": "تجهيز استوديو JAMRIG",
+    },
+    "en": {
+        "requirements": "Check device requirements",
+        "storage": "Check free space on each drive",
+        "ollama_detect": "Detect Ollama",
+        "ollama_install": "Install official Ollama and verify its signature",
+        "ollama_service": "Start Ollama and verify its local API",
+        "deepseek": "Download and verify DeepSeek R1 8B",
+        "vision": "Download and verify Qwen3-VL 4B",
+        "translation": "Download and verify Qwen2.5 3B",
+        "whisper": "Download Whisper weights and test local loading",
+        "verification": "Verify all models and files",
+        "launch": "Prepare the JAMRIG studio",
+    },
+}
+
+
+class FirstRunSetupWorker(QObject):
+    progress = Signal(str, str, object, object)
+    succeeded = Signal()
+    failed = Signal(str)
+    finished = Signal()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            run_first_run_setup(lambda stage, status, done, total: self.progress.emit(stage, status, done, total))
+            self.succeeded.emit()
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()
+
+
+class FirstRunSetupDialog(QDialog):
+    """Required, resumable first-run setup; the studio opens only after verification."""
+
+    def __init__(self, language: str = "ar", parent=None):
+        super().__init__(parent)
+        self.language = language if language in FIRST_RUN_STAGE_LABELS else "en"
+        self.thread: QThread | None = None
+        self.worker: FirstRunSetupWorker | None = None
+        self._success_pending = False
+        self._running = False
+        self._last_error = ""
+        self.setWindowTitle("JAMRIG — إعداد أول تشغيل" if self.language == "ar" else "JAMRIG — First-run setup")
+        self.setMinimumWidth(780)
+        layout = QVBoxLayout(self)
+        title = QLabel("تجهيز JAMRIG للاستخدام" if self.language == "ar" else "Preparing JAMRIG for use")
+        title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        layout.addWidget(title)
+        intro = QLabel(
+            "يلزم اتصال بالإنترنت ومساحة كافية. لن تحتاج إلى تنزيل النماذج يدويًا؛ لن يفتح الاستوديو إلا بعد التحقق من Ollama والنماذج وأوزان Whisper."
+            if self.language == "ar" else
+            "Internet access and sufficient disk space are required. Models are downloaded automatically; the studio opens only after Ollama, all models, and Whisper weights are verified."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.current_label = QLabel("جارٍ بدء الفحص…" if self.language == "ar" else "Starting checks…")
+        self.current_label.setWordWrap(True)
+        layout.addWidget(self.current_label)
+        self.stage_rows: dict[str, tuple[QLabel, QProgressBar, QLabel]] = {}
+        for stage in FIRST_RUN_STAGES:
+            row = QWidget(self)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 1, 0, 1)
+            name = QLabel(FIRST_RUN_STAGE_LABELS[self.language][stage])
+            name.setMinimumWidth(285)
+            name.setWordWrap(True)
+            state = QLabel("بانتظار" if self.language == "ar" else "Waiting")
+            state.setMinimumWidth(180)
+            state.setWordWrap(True)
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(0)
+            bar.setFixedHeight(14)
+            row_layout.addWidget(name, 2)
+            row_layout.addWidget(state, 2)
+            row_layout.addWidget(bar, 2)
+            layout.addWidget(row)
+            self.stage_rows[stage] = (state, bar, name)
+        self.error_label = QLabel("")
+        self.error_label.setWordWrap(True)
+        self.error_label.setStyleSheet("color: #b42318;")
+        layout.addWidget(self.error_label)
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        self.retry_button = QPushButton("إعادة المحاولة" if self.language == "ar" else "Retry setup")
+        self.retry_button.setVisible(False)
+        self.retry_button.clicked.connect(self._start_setup)
+        footer.addWidget(self.retry_button)
+        layout.addLayout(footer)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if self.language == "ar" else Qt.LayoutDirection.LeftToRight)
+        self._start_setup()
+
+    def _start_setup(self) -> None:
+        if self.thread is not None and self.thread.isRunning():
+            return
+        self._success_pending = False
+        self._running = True
+        self._last_error = ""
+        self.error_label.clear()
+        self.retry_button.setVisible(False)
+        for state, bar, _name in self.stage_rows.values():
+            state.setText("بانتظار" if self.language == "ar" else "Waiting")
+            bar.setRange(0, 100)
+            bar.setValue(0)
+        self.current_label.setText("جارٍ التحقق من الملفات والخدمة الفعلية…" if self.language == "ar" else "Checking installed files and the live Ollama service…")
+        self.thread = QThread(self)
+        self.worker = FirstRunSetupWorker()
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self._on_progress)
+        self.worker.succeeded.connect(self._on_succeeded)
+        self.worker.failed.connect(self._on_failed)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self._on_thread_finished)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.thread.start()
+
+    @Slot(str, str, object, object)
+    def _on_progress(self, stage: str, status: str, completed, total) -> None:
+        if stage not in self.stage_rows:
+            return
+        state, bar, name = self.stage_rows[stage]
+        if total is not None and completed is not None and int(total) > 0:
+            done = max(0, int(completed))
+            size = int(total)
+            percent = max(0, min(100, int(done * 100 / size)))
+            bar.setRange(0, 100)
+            bar.setValue(percent)
+            state.setText(f"{status} — {percent}%")
+        elif status in {"complete", "running", "ready"} or "verified" in status or "already installed" in status:
+            bar.setRange(0, 100)
+            bar.setValue(100)
+            state.setText(status)
+        else:
+            bar.setRange(0, 0)
+            state.setText(status)
+        self.current_label.setText(name.text() + " — " + status)
+
+    @Slot()
+    def _on_succeeded(self) -> None:
+        self._success_pending = True
+        self.current_label.setText("اكتمل الإعداد والتحقق. جارٍ فتح الاستوديو…" if self.language == "ar" else "Setup verified. Opening the studio…")
+        for state, bar, _name in self.stage_rows.values():
+            state.setText("اكتمل" if self.language == "ar" else "Complete")
+            bar.setRange(0, 100)
+            bar.setValue(100)
+
+    @Slot(str)
+    def _on_failed(self, error: str) -> None:
+        self._success_pending = False
+        self._last_error = error
+        lead = "فشل التجهيز. لم يتم فتح الاستوديو؛ راجع الخطأ ثم أعد المحاولة.\n" if self.language == "ar" else "Setup failed. The studio was not opened; review the error and retry.\n"
+        self.error_label.setText(lead + error)
+        self.current_label.setText("التجهيز متوقف عند المرحلة الفاشلة" if self.language == "ar" else "Setup stopped at the failed stage")
+
+    @Slot()
+    def _on_thread_finished(self) -> None:
+        self._running = False
+        self.thread = None
+        self.worker = None
+        if self._success_pending:
+            super().accept()
+        else:
+            self.retry_button.setVisible(True)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt API name
+        if self._running:
+            QMessageBox.warning(
+                self, self.windowTitle(),
+                "التجهيز قيد التنفيذ؛ انتظر انتهاء المرحلة الحالية." if self.language == "ar" else "Setup is running. Wait for the current stage to finish.",
+            )
+            event.ignore()
+            return
+        event.accept()
+
+    def reject(self) -> None:
+        if not self._running:
+            super().reject()
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("jamrig")
     app.setOrganizationName("jamrig")
     app.setFont(QFont("Segoe UI", 10))
+    setup_only = "--setup-only" in sys.argv[1:]
+    require_setup = setup_only or (os.name == "nt" and getattr(sys, "frozen", False))
+    if require_setup and not setup_is_ready():
+        settings = QSettings("AutoCutAI", "AutoCutAIStudio")
+        language = settings.value("language", "ar")
+        dialog = FirstRunSetupDialog(str(language))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return 1
+    if setup_only:
+        return 0
     window = MainWindow()
     window.show()
     return app.exec()

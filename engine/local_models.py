@@ -1,11 +1,60 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
+
+
+@contextmanager
+def _model_pull_lock(model: str):
+    """Use an OS file lock so separate JAMRIG processes cannot pull one model concurrently."""
+    data_root = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
+    lock_dir = data_root / "jamrig" / "locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_name = hashlib.sha256(model.casefold().encode("utf-8")).hexdigest() + ".lock"
+    handle = (lock_dir / lock_name).open("a+b")
+    acquired = False
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            if handle.read(1) == b"":
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                acquired = True
+            except OSError as exc:
+                raise RuntimeError(f"A download of {model} is already running.") from exc
+        else:
+            import fcntl
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+            except OSError as exc:
+                raise RuntimeError(f"A download of {model} is already running.") from exc
+        yield
+    finally:
+        if acquired:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        handle.close()
 
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
@@ -108,23 +157,29 @@ class OllamaLocalClient:
         progress_callback: Callable[[str, int | None, int | None], None] | None = None,
     ) -> None:
         model = validate_local_model_name(model)
-        with self._request(
-            "POST", "/api/pull", {"model": model, "stream": True}, timeout=60.0
-        ) as response:
-            for raw_line in response:
-                if not raw_line.strip():
-                    continue
-                item = json.loads(raw_line.decode("utf-8"))
-                if item.get("error"):
-                    raise RuntimeError(str(item["error"]))
-                if progress_callback:
-                    total = item.get("total")
-                    completed = item.get("completed")
-                    progress_callback(
-                        str(item.get("status", "downloading")),
-                        int(completed) if completed is not None else None,
-                        int(total) if total is not None else None,
-                    )
+        with _model_pull_lock(model):
+            succeeded = False
+            with self._request(
+                "POST", "/api/pull", {"model": model, "stream": True}, timeout=60.0
+            ) as response:
+                for raw_line in response:
+                    if not raw_line.strip():
+                        continue
+                    item = json.loads(raw_line.decode("utf-8"))
+                    if item.get("error"):
+                        raise RuntimeError(str(item["error"]))
+                    if item.get("status") == "success":
+                        succeeded = True
+                    if progress_callback:
+                        total = item.get("total")
+                        completed = item.get("completed")
+                        progress_callback(
+                            str(item.get("status", "downloading")),
+                            int(completed) if completed is not None else None,
+                            int(total) if total is not None else None,
+                        )
+            if not succeeded:
+                raise RuntimeError(f"Ollama pull for {model} ended without a success response.")
 
     def chat(
         self,

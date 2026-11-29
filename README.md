@@ -2,7 +2,7 @@
 
 jamrig is a local-first Arabic/English video studio for Windows. The bilingual desktop app and CLI support automatic speech transcription, locally translated Arabic or English captions, bilingual captions, optional spoken translation using Windows speech voices, local Ollama planning, scene analysis, optional duck/beep/mute profanity censoring, three separately planned short edits, an unchanged full-source copy, optional branding, silence detection, and platform-oriented exports.
 
-> **Beta scope:** Director renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only. Translation uses the optional local `qwen2.5:3b` Ollama model; dubbing uses an installed Windows SAPI voice. Review captions and audio before publishing. The setup executable is built on a Windows runner; unsigned SmartScreen warnings may occur.
+> **Beta scope:** Director renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only. The packaged Windows first-run setup installs or starts Ollama and prepares the three local AI models plus Whisper weights before opening the studio. Source/developer runs can still use the optional model manager. Dubbing uses an installed Windows SAPI voice. Review captions and audio before publishing. The setup executable is built on a Windows runner; unsigned SmartScreen warnings may occur.
 
 ## Beta desktop app
 
@@ -23,7 +23,7 @@ The three short edits use different, non-overlapping source intervals. Their tar
 
 ### Windows packaging
 
-See [installer/README_WINDOWS.md](installer/README_WINDOWS.md). The setup bundles the app, faster-whisper runtime and FFmpeg. It offers to install Ollama from its official host; models and Whisper weights remain separate downloads requiring confirmation. The downloadable Windows setup and SHA-256 file are published on [GitHub Releases](https://github.com/jamspound/jamrig/releases). Read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistribution.
+See [installer/README_WINDOWS.md](installer/README_WINDOWS.md) and the [first-run setup guide](docs/WINDOWS_FIRST_RUN_AR.md). The setup bundles the app, faster-whisper runtime and FFmpeg. Before the installer reports success, its required setup stage discovers or installs signed Ollama, starts the local API, downloads the three required Ollama models and the local Whisper weights, then verifies them. This needs Internet access and substantial free disk space; users do not download models manually. The downloadable Windows setup and SHA-256 file are published on [GitHub Releases](https://github.com/jamspound/jamrig/releases). Read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistribution.
 
 ### Run from source
 
@@ -36,7 +36,7 @@ python -m pip install -e ".[whisper,tts]"
 python -m app.gui
 ```
 
-Install Ollama from [ollama.com/download/windows](https://ollama.com/download/windows), start its local service, then use **Manage local AI models** in the app. The manager offers DeepSeek R1 8B for planning, Qwen3-VL 4B for visual scene analysis, and Qwen2.5 3B for Arabic/English translation. Each is a separate optional download; they are not bundled or auto-downloaded. See [local model sizes, roles and license notes](docs/LOCAL_AI_MODELS_AR.md). The first model pull needs Internet and disk space; inference runs on the computer. The app blocks non-loopback Ollama URLs and explicit cloud model tags. On an 8 GB GPU, use one AI stage at a time.
+For a source/developer run, install Ollama from [ollama.com/download/windows](https://ollama.com/download/windows), start its local service, then use **Manage local AI models** in the app. The manager offers DeepSeek R1 8B for planning, Qwen3-VL 4B for visual scene analysis, and Qwen2.5 3B for Arabic/English translation. See [local model sizes, roles and license notes](docs/LOCAL_AI_MODELS_AR.md). First downloads need Internet and disk space; inference runs on the computer. The app blocks non-loopback Ollama URLs and explicit cloud model tags. On an 8 GB GPU, use one AI stage at a time. For the packaged Windows build, the required setup runs automatically before the studio opens.
 
 To run the CLI:
 

@@ -42,7 +42,16 @@ jobs:
           path: |
             dist/installer/jamrig-setup-x64.exe
             dist/installer/jamrig-setup-x64.exe.sha256
+            dist/installer/build-info.json
+            dist/installer/build-windows.log
           if-no-files-found: error
+      - name: Upload Windows build log after failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jamrig-windows-build-log
+          path: dist/installer/build-windows.log
+          if-no-files-found: warn
       - name: Create GitHub Release asset
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -51,3 +60,4 @@ jobs:
           files: |
             dist/installer/jamrig-setup-x64.exe
             dist/installer/jamrig-setup-x64.exe.sha256
+            dist/installer/build-info.json

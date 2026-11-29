@@ -2,10 +2,10 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, QThread, Qt
 from PySide6.QtWidgets import QApplication
 
-from app.gui import MainWindow, configure_bundled_ffmpeg
+from app.gui import FirstRunSetupDialog, LocalModelManagerWorker, MainWindow, configure_bundled_ffmpeg
 
 
 def test_bundled_ffmpeg_folder_is_added_to_path(tmp_path, monkeypatch):
@@ -98,3 +98,75 @@ def test_gui_exposes_audio_censor_sounds_and_enables_transcription():
         settings.remove("censor_words")
     else:
         settings.setValue("censor_words", old_words)
+
+
+def test_first_run_setup_runs_off_gui_thread_and_reports_progress(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    calls = []
+
+    def fake_setup(report):
+        calls.append(QThread.currentThread() != app.thread())
+        if len(calls) == 1:
+            report("deepseek", "pulling model", 25, 100)
+            raise RuntimeError("simulated retryable failure")
+        report("verification", "complete", 100, 100)
+
+    monkeypatch.setattr("app.gui.run_first_run_setup", fake_setup)
+    dialog = FirstRunSetupDialog("en")
+    dialog.show()
+
+    deadline = 5.0
+    import time
+    started = time.monotonic()
+    while dialog.thread is not None and time.monotonic() - started < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+
+    assert calls == [True]
+    assert dialog.stage_rows["deepseek"][1].value() == 25
+    assert "simulated retryable failure" in dialog.error_label.text()
+    assert dialog.retry_button.isVisible()
+
+    dialog.retry_button.click()
+    started = time.monotonic()
+    while dialog.thread is not None and time.monotonic() - started < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+
+    assert calls == [True, True]
+    assert dialog.result() == dialog.DialogCode.Accepted
+    dialog.close()
+
+
+def test_model_manager_checks_registry_and_exact_disk_requirement_before_pull(monkeypatch, tmp_path):
+    from engine import first_run
+
+    events = []
+
+    class Client:
+        def pull_model(self, model, _report):
+            events.append(("pull", model))
+
+    monkeypatch.setattr("app.gui.OllamaLocalClient", Client)
+    monkeypatch.setattr(first_run, "ollama_models_dir", lambda: tmp_path / "ollama" / "models")
+    monkeypatch.setattr(first_run, "_verified_ollama_blobs", lambda _path, _layers: {})
+
+    def manifest(model):
+        events.append(("manifest", model))
+        return [("a" * 64, 123456)]
+
+    def check(requirements):
+        events.append(("space", requirements[0].bytes_required))
+
+    monkeypatch.setattr(first_run, "ollama_manifest_layers", manifest)
+    monkeypatch.setattr(first_run, "check_disk_space", check)
+    worker = LocalModelManagerWorker("pull", "qwen3-vl:4b")
+    worker.run()
+
+    assert events == [
+        ("manifest", "qwen3-vl:4b"),
+        ("space", 123456),
+        ("pull", "qwen3-vl:4b"),
+    ]

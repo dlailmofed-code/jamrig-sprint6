@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import gc
 import json
+import os
 from pathlib import Path
+import sys
 
 
 def transcribe_to_srt(
@@ -14,6 +16,18 @@ def transcribe_to_srt(
     compute_type: str = "int8_float16",
 ) -> tuple[Path, Path]:
     """Transcribe in the detected spoken language; keep mixed-language wording unchanged."""
+    model_reference: str | Path = model_name
+    if model_name == "large-v3-turbo":
+        from engine.first_run import has_whisper_weights, whisper_model_path
+
+        local_model = whisper_model_path()
+        if has_whisper_weights(local_model):
+            model_reference = local_model
+        elif os.name == "nt" and getattr(sys, "frozen", False):
+            raise RuntimeError(
+                f"Required Whisper weights are missing or incomplete at {local_model}. "
+                "Restart JAMRIG setup before transcribing."
+            )
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -22,13 +36,13 @@ def transcribe_to_srt(
     used_compute_type = compute_type
     fallback_reason = None
     try:
-        model = WhisperModel(model_name, device=device, compute_type=compute_type)
+        model = WhisperModel(str(model_reference), device=device, compute_type=compute_type)
     except Exception as exc:
         if not device.lower().startswith("cuda"):
             raise RuntimeError(f"Could not initialize faster-whisper on {device}: {exc}") from exc
         fallback_reason = f"{type(exc).__name__}: {exc}"[:500]
         try:
-            model = WhisperModel(model_name, device="cpu", compute_type="int8")
+            model = WhisperModel(str(model_reference), device="cpu", compute_type="int8")
         except Exception as cpu_exc:
             raise RuntimeError(
                 f"CUDA initialization failed ({fallback_reason}); CPU fallback also failed: {cpu_exc}"

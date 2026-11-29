@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["pydantic>=2.7,<3", "PySide6>=6.7,<7"]
 
 [project.optional-dependencies]
-whisper = ["faster-whisper>=1.1,<2"]
+whisper = ["faster-whisper>=1.1,<2", "huggingface_hub>=0.24,<1"]
 tts = ["pyttsx3>=2.90,<3"]
 
 [project.scripts]
