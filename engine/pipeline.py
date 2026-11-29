@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Callable
 
+from engine.audio_censor import CENSOR_SOUNDS, find_censor_ranges, render_censored_source
 from engine.director import build_director_plan
 from engine.dubbing import render_dubbed_source, synthesize_segments
 from engine.brain_report import build_brain_report, write_brain_report
@@ -86,6 +87,8 @@ def process_video(
     caption_language: str = "source",
     dub_language: str = "none",
     translation_model: str = DEFAULT_TRANSLATION_MODEL,
+    censor_sound: str = "none",
+    censor_words: list[str] | None = None,
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -98,7 +101,9 @@ def process_video(
         raise ValueError("caption_language must be source, ar, en, or bilingual")
     if dub_language not in {"none", "ar", "en"}:
         raise ValueError("dub_language must be none, ar, or en")
-    transcribe = transcribe or caption_language != "source" or dub_language != "none"
+    if censor_sound not in CENSOR_SOUNDS:
+        raise ValueError(f"censor_sound must be one of {', '.join(CENSOR_SOUNDS)}")
+    transcribe = transcribe or caption_language != "source" or dub_language != "none" or censor_sound != "none"
     for label, media_path in (("logo", logo_path), ("jingle", jingle_path)):
         if media_path and not Path(media_path).expanduser().is_file():
             raise FileNotFoundError(f"Configured {label} file does not exist: {media_path}")
@@ -107,6 +112,8 @@ def process_video(
 
     report_progress(3, "probe")
     info = probe_media(source)
+    if censor_sound != "none" and not info.audio_codec:
+        raise ValueError("Audio censoring needs a source video with an audio track.")
     report_progress(8, "manifest")
     manifest = write_manifest(info, destination, resolution, platforms)
     srt = None
@@ -126,8 +133,10 @@ def process_video(
         except RuntimeError as exc:
             warnings.append(str(exc))
     transcript_rows = _load_transcript(transcript)
-    if not transcript_rows and (caption_language != "source" or dub_language != "none"):
-        raise RuntimeError("No speech transcript was produced; translation/dubbing cannot continue.")
+    if not transcript_rows and (
+        caption_language != "source" or dub_language != "none" or censor_sound != "none"
+    ):
+        raise RuntimeError("No speech transcript was produced; translation, dubbing, or audio censoring cannot continue.")
     caption_rows = (
         prepare_caption_rows(transcript_rows, caption_language, model=translation_model)
         if transcript_rows else []
@@ -136,6 +145,7 @@ def process_video(
         srt = write_transcript_srt(caption_rows, destination / f"{source.stem}.captions.srt")
     render_source = source
     dubbed_work_path: Path | None = None
+    censored_work_path: Path | None = None
     if dub_language != "none":
         report_progress(20, "translation")
         dub_rows = (
@@ -150,6 +160,20 @@ def process_video(
             source, dubbed_work_path, voice_segments, info.duration_seconds
         )
         shutil.rmtree(voice_cache, ignore_errors=True)
+    censor_ranges = (
+        find_censor_ranges(transcript_rows, censor_words)
+        if censor_sound != "none" else []
+    )
+    if censor_ranges:
+        report_progress(26, "audio_censor")
+        censored_work_path = destination / f".{source.stem}.jamrig_censored_work.mp4"
+        render_source = render_censored_source(
+            render_source, censored_work_path, censor_ranges,
+            info.duration_seconds, censor_sound,
+        )
+        warnings.append("audio_censor_review: detected words may be misrecognized; listen to the rendered audio")
+    elif censor_sound != "none":
+        warnings.append("audio_censor_no_matches: no configured words were detected in the transcript")
     report_progress(30, "silence_detect")
     silences = detect_silences(source)
     clean = destination / f"{source.stem}.clean.mp4"
@@ -349,6 +373,8 @@ def process_video(
     memory.record_event(project_key, "production", "completed", "Quality Gate passed" if quality["ok"] else "Quality Gate reported warnings")
     if dubbed_work_path and dubbed_work_path.exists():
         dubbed_work_path.unlink()
+    if censored_work_path and censored_work_path.exists():
+        censored_work_path.unlink()
     report_progress(96, "write_report")
     report = {
         "status": "completed",
@@ -362,6 +388,11 @@ def process_video(
         "spoken_language": transcript_language,
         "caption_language": caption_language,
         "dub_language": dub_language,
+        "audio_censor": {
+            "sound": censor_sound,
+            "censored_spans": len(censor_ranges),
+            "ranges": [[round(start, 3), round(end, 3)] for start, end in censor_ranges],
+        },
         "scene_count": len(scene_analysis or []),
         "promo_plan": promo_plan,
         "four_output_plan": str(output_plan_path),

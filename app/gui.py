@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from engine.audio_censor import DEFAULT_CENSOR_TERMS
 from engine.local_models import LOCAL_MODEL_CATALOG, OllamaLocalClient
 from engine.pipeline import process_video
 from engine.translation import DEFAULT_TRANSLATION_MODEL
@@ -44,7 +45,7 @@ TEXT = {
         "language": "English",
         "models": "إدارة نماذج AI المحلية",
         "models_title": "نماذج الذكاء الاصطناعي المحلية",
-        "models_intro": "تُنزّل النماذج عند اختيارك فقط. التنزيل يحتاج إنترنت ومساحة؛ لا تُرسل إطارات الفيديو إلى خدمة سحابية.",
+        "models_intro": "لكل نموذج دور: DeepSeek R1 للتخطيط، وQwen3-VL لفهم المشاهد، وQwen2.5 3B للترجمة. لا تُضمّن النماذج مع المثبّت ولا تُنزّل تلقائيًا؛ نزّل كل نموذج بعد موافقتك. تعمل محليًا، وشغّلها بالتتابع لتقليل ضغط الذاكرة.",
         "models_refresh": "تحديث قائمة النماذج",
         "models_open_ollama": "تنزيل Ollama",
         "models_close": "إغلاق",
@@ -84,6 +85,13 @@ TEXT = {
         "dub_none": "بدون دبلجة صوتية",
         "dub_ar": "دبلجة عربية",
         "dub_en": "دبلجة إنجليزية",
+        "censor_sound": "مؤثر تغطية الشتائم",
+        "censor_none": "بدون رقابة",
+        "censor_duck": "نغمة بطة",
+        "censor_beep": "صفارة",
+        "censor_mute": "كتم الصوت",
+        "censor_words": "كلمات وعبارات محجوبة",
+        "censor_hint": "يستخدم توقيت الكلمات من Whisper؛ القائمة الافتراضية تتضمن «فك / fuck» و«يا كلب» وبعض الألفاظ الشائعة. أضف كلمات مفصولة بفواصل. المؤثر يطبق على المخرجات فقط، وFull Original لا يتغير. راجع النتيجة لاحتمال خطأ التفريغ.",
         "translation_model_missing": "تحتاج الترجمة إلى Ollama ونموذج محلي {model} (نحو {size} GB). افتح إدارة النماذج لتنزيله؟",
         "translation_ollama_missing": "الترجمة تعمل محليًا وتتطلب تثبيت Ollama وتشغيله. هل تريد فتح إدارة النماذج؟",
         "voice_missing": "لا يوجد صوت نطق {language} مثبت في Windows. أضف صوت اللغة من إعدادات Windows ثم أعد تشغيل jamrig.",
@@ -135,7 +143,7 @@ TEXT = {
         "language": "العربية",
         "models": "Manage local AI models",
         "models_title": "Local AI models",
-        "models_intro": "Models download only when you choose. Downloads need Internet and disk space; video frames are not sent to a cloud service.",
+        "models_intro": "Each model has a separate role: DeepSeek R1 plans edits, Qwen3-VL analyzes scenes, and Qwen2.5 3B translates. They are not bundled or downloaded automatically; approve each download yourself. Inference is local. Run models sequentially to reduce memory pressure.",
         "models_refresh": "Refresh model list",
         "models_open_ollama": "Get Ollama",
         "models_close": "Close",
@@ -175,6 +183,13 @@ TEXT = {
         "dub_none": "No voice dubbing",
         "dub_ar": "Arabic voice-over",
         "dub_en": "English voice-over",
+        "censor_sound": "Profanity-cover sound",
+        "censor_none": "No censoring",
+        "censor_duck": "Duck quack",
+        "censor_beep": "Beep",
+        "censor_mute": "Mute",
+        "censor_words": "Words and phrases to censor",
+        "censor_hint": "Uses Whisper word timings. Defaults include “فك / fuck”, “يا كلب”, and common profanity. Add comma-separated terms. The effect applies to edited outputs only; Full Original remains unchanged. Review for transcription mistakes.",
         "translation_model_missing": "Translation needs Ollama and the local {model} model (about {size} GB). Open Model Manager to download it?",
         "translation_ollama_missing": "Local translation requires Ollama to be installed and running. Open Model Manager?",
         "voice_missing": "No installed Windows {language} speech voice was found. Add a speech voice in Windows Settings, then restart jamrig.",
@@ -250,7 +265,8 @@ class ProcessingWorker(QObject):
                  transcribe: bool, analyze_scenes: bool, shorts_count: int, use_director: bool,
                  vision_url: str, vision_model: str, language: str,
                  logo_path: str | None = None, jingle_path: str | None = None,
-                 caption_language: str = "source", dub_language: str = "none"):
+                 caption_language: str = "source", dub_language: str = "none",
+                 censor_sound: str = "none", censor_words: list[str] | None = None):
         super().__init__()
         self.args = (input_path, output_dir, platforms, resolution, transcribe,
                      analyze_scenes, shorts_count, vision_url, vision_model)
@@ -260,6 +276,8 @@ class ProcessingWorker(QObject):
         self.jingle_path = jingle_path
         self.caption_language = caption_language
         self.dub_language = dub_language
+        self.censor_sound = censor_sound
+        self.censor_words = censor_words
 
     @Slot()
     def run(self) -> None:
@@ -269,6 +287,7 @@ class ProcessingWorker(QObject):
                     "probe": "فحص الفيديو وخصائصه…", "manifest": "تجهيز خطة الملفات…",
                     "transcribe": "تفريغ الكلام وإنشاء الترجمة…", "silence_detect": "اكتشاف فترات الصمت…",
                     "translation": "ترجمة المقاطع محليًا…", "voice_generation": "إنشاء الدبلجة بالصوت المثبت…",
+                    "audio_censor": "تغطية الكلمات المحددة بالمؤثر المختار…",
                     "clean_render": "إنشاء النسخة المنقحة…", "scene_analysis": "تحليل المشاهد واختيار المقاطع…",
                     "director_plan": "إنشاء خطة المخرج المحلية…",
                     "write_report": "حفظ تقرير المعالجة…", "complete": "اكتملت جميع المراحل.",
@@ -277,6 +296,7 @@ class ProcessingWorker(QObject):
                     "probe": "Checking video properties…", "manifest": "Preparing output manifest…",
                     "transcribe": "Transcribing speech and generating captions…", "silence_detect": "Detecting silence…",
                     "translation": "Translating segments locally…", "voice_generation": "Synthesizing the translated voice…",
+                    "audio_censor": "Covering selected words with the chosen sound…",
                     "clean_render": "Rendering the cleaned video…", "scene_analysis": "Analyzing scenes and selecting clips…",
                     "director_plan": "Creating the local Director plan…",
                     "write_report": "Writing the processing report…", "complete": "All stages completed.",
@@ -297,6 +317,7 @@ class ProcessingWorker(QObject):
                 *self.args, progress_callback=report_progress, use_director=self.use_director,
                 logo_path=self.logo_path, jingle_path=self.jingle_path,
                 caption_language=self.caption_language, dub_language=self.dub_language,
+                censor_sound=self.censor_sound, censor_words=self.censor_words,
             )
             self.succeeded.emit(report)
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
@@ -640,15 +661,29 @@ class MainWindow(QMainWindow):
         self.dub_combo.addItem("", "none")
         self.dub_combo.addItem("", "ar")
         self.dub_combo.addItem("", "en")
+        self.censor_label = QLabel()
+        self.censor_combo = QComboBox()
+        for key, value in (("censor_none", "none"), ("censor_duck", "duck"),
+                           ("censor_beep", "beep"), ("censor_mute", "mute")):
+            self.censor_combo.addItem("", value)
+        self.censor_words_label = QLabel()
+        self.censor_words_edit = QLineEdit(", ".join(DEFAULT_CENSOR_TERMS))
+        self.censor_hint = QLabel()
+        self.censor_hint.setObjectName("hint")
+        self.censor_hint.setWordWrap(True)
         self.caption_combo.currentIndexChanged.connect(self._speech_options_changed)
         self.dub_combo.currentIndexChanged.connect(self._speech_options_changed)
+        self.censor_combo.currentIndexChanged.connect(self._censor_options_changed)
         speech_form.addRow(self.caption_label, self.caption_combo)
         speech_form.addRow(self.dub_label, self.dub_combo)
+        speech_form.addRow(self.censor_label, self.censor_combo)
+        speech_form.addRow(self.censor_words_label, self.censor_words_edit)
         extras_layout.addLayout(speech_form)
         self.translation_hint = QLabel()
         self.translation_hint.setObjectName("hint")
         self.translation_hint.setWordWrap(True)
         extras_layout.addWidget(self.translation_hint)
+        extras_layout.addWidget(self.censor_hint)
         extras_layout.addWidget(self.scenes_check)
         extras_layout.addWidget(self.use_director_check)
         self.director_hint = QLabel()
@@ -792,6 +827,11 @@ class MainWindow(QMainWindow):
         self.dub_label.setText(text["dub_language"])
         for index, key in enumerate(("dub_none", "dub_ar", "dub_en")):
             self.dub_combo.setItemText(index, text[key])
+        self.censor_label.setText(text["censor_sound"])
+        for index, key in enumerate(("censor_none", "censor_duck", "censor_beep", "censor_mute")):
+            self.censor_combo.setItemText(index, text[key])
+        self.censor_words_label.setText(text["censor_words"])
+        self.censor_hint.setText(text["censor_hint"])
         self.translation_hint.setText(text["translation_hint"])
         self.scenes_check.setText(text["scenes"])
         self.use_director_check.setText(text["director"])
@@ -827,6 +867,13 @@ class MainWindow(QMainWindow):
         dub_language = self.settings_store.value("dub_language", "none")
         dub_index = self.dub_combo.findData(dub_language)
         self.dub_combo.setCurrentIndex(max(0, dub_index))
+        censor_sound = self.settings_store.value("censor_sound", "none")
+        censor_index = self.censor_combo.findData(censor_sound)
+        self.censor_combo.setCurrentIndex(max(0, censor_index))
+        self.censor_words_edit.setText(
+            self.settings_store.value("censor_words", self.censor_words_edit.text())
+        )
+        self._censor_options_changed()
         resolution = self.settings_store.value("resolution", "1080p")
         index = self.resolution_combo.findText(resolution, Qt.MatchFlag.MatchFixedString)
         if index >= 0:
@@ -841,11 +888,19 @@ class MainWindow(QMainWindow):
         self.settings_store.setValue("jingle_enabled", self.jingle_check.isChecked())
         self.settings_store.setValue("caption_language", self.caption_combo.currentData())
         self.settings_store.setValue("dub_language", self.dub_combo.currentData())
+        self.settings_store.setValue("censor_sound", self.censor_combo.currentData())
+        self.settings_store.setValue("censor_words", self.censor_words_edit.text().strip())
         self.settings_store.setValue("resolution", self.resolution_combo.currentText())
 
     def _speech_options_changed(self, *_args) -> None:
         needs_transcript = self.caption_combo.currentData() != "source" or self.dub_combo.currentData() != "none"
         if needs_transcript:
+            self.transcribe_check.setChecked(True)
+
+    def _censor_options_changed(self, *_args) -> None:
+        enabled = self.censor_combo.currentData() != "none"
+        self.censor_words_edit.setEnabled(enabled)
+        if enabled:
             self.transcribe_check.setChecked(True)
 
     def _set_status(self, message: str) -> None:
@@ -955,8 +1010,13 @@ class MainWindow(QMainWindow):
         text = TEXT[self.language]
         caption_language = self.caption_combo.currentData()
         dub_language = self.dub_combo.currentData()
-        if caption_language != "source" or dub_language != "none":
+        censor_sound = self.censor_combo.currentData()
+        censor_words = [word.strip() for word in self.censor_words_edit.text().split(",") if word.strip()]
+        if caption_language != "source" or dub_language != "none" or censor_sound != "none":
             self.transcribe_check.setChecked(True)
+        if censor_sound != "none" and not censor_words:
+            QMessageBox.warning(self, text["run"], text["censor_hint"])
+            return
         source = Path(self.input_edit.text().strip()).expanduser()
         output = Path(self.output_edit.text().strip()).expanduser()
         if not source.is_file():
@@ -1052,7 +1112,8 @@ class MainWindow(QMainWindow):
             self.vision_model_edit.text().strip(), self.language,
             self.logo_edit.text().strip() if self.logo_check.isChecked() else None,
             self.jingle_edit.text().strip() if self.jingle_check.isChecked() else None,
-            caption_language, dub_language,
+            caption_language, dub_language, censor_sound,
+            censor_words if censor_sound != "none" else None,
         )
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.run)

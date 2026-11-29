@@ -29,7 +29,7 @@ jobs:
           if ('${{ github.ref_type }}' -eq 'tag') {
             $env:JAMRIG_VERSION = '${{ github.ref_name }}'.TrimStart('v')
           } else {
-            $env:JAMRIG_VERSION = '0.5.0-beta1'
+            $env:JAMRIG_VERSION = '0.5.0-beta2'
           }
           .\installer\build_windows.ps1
           if ($LASTEXITCODE -ne 0) { throw 'jamrig installer build failed.' }

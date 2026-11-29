@@ -70,3 +70,31 @@ def test_gui_exposes_caption_and_dubbing_language_choices():
         settings.remove("dub_language")
     else:
         settings.setValue("dub_language", old_dub)
+
+
+def test_gui_exposes_audio_censor_sounds_and_enables_transcription():
+    settings = QSettings("AutoCutAI", "AutoCutAIStudio")
+    old_sound = settings.value("censor_sound")
+    old_words = settings.value("censor_words")
+    settings.setValue("censor_sound", "none")
+    settings.remove("censor_words")
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    assert [window.censor_combo.itemData(i) for i in range(window.censor_combo.count())] == [
+        "none", "duck", "beep", "mute"
+    ]
+    assert not window.censor_words_edit.isEnabled()
+    assert "يا كلب" in window.censor_words_edit.text()
+    window.censor_combo.setCurrentIndex(1)
+    assert window.transcribe_check.isChecked()
+    assert window.censor_words_edit.isEnabled()
+    window.close()
+    app.processEvents()
+    if old_sound is None:
+        settings.remove("censor_sound")
+    else:
+        settings.setValue("censor_sound", old_sound)
+    if old_words is None:
+        settings.remove("censor_words")
+    else:
+        settings.setValue("censor_words", old_words)

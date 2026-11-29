@@ -5,6 +5,7 @@ import json
 import shutil
 import sys
 
+from engine.audio_censor import CENSOR_SOUNDS
 from engine.media import probe_media, write_manifest
 from engine.pipeline import process_video
 
@@ -35,6 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--dub-language", choices=["none", "ar", "en"], default="none",
             help="Optional local spoken translation using an installed Windows speech voice",
+        )
+        p.add_argument(
+            "--censor-sound", choices=CENSOR_SOUNDS, default="none",
+            help="Cover detected profanity with a synthetic duck quack, beep, silence, or leave audio unchanged",
+        )
+        p.add_argument(
+            "--censor-words", nargs="+", default=None,
+            help="Optional words/phrases to censor instead of the built-in Arabic/English list; quote phrases",
         )
         p.add_argument("--translation-model", default="qwen2.5:3b", help="Installed local Ollama translation model")
         p.add_argument("--logo", help="Optional transparent logo image for short edits")
@@ -68,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         logo_path=args.logo, jingle_path=args.jingle,
         caption_language=args.caption_language, dub_language=args.dub_language,
         translation_model=args.translation_model,
+        censor_sound=args.censor_sound, censor_words=args.censor_words,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

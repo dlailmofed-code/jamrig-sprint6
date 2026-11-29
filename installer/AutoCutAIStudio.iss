@@ -1,7 +1,7 @@
 #define AppName "jamrig"
 #define AppVersion GetEnv("JAMRIG_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.5.0-beta1"
+  #define AppVersion "0.5.0-beta2"
 #endif
 #define AppPublisher "jamrig"
 #define AppExeName "jamrig.exe"

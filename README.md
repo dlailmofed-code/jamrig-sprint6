@@ -1,6 +1,6 @@
 # jamrig
 
-jamrig is a local-first Arabic/English video studio for Windows. The bilingual desktop app and CLI support automatic speech transcription, locally translated Arabic or English captions, bilingual captions, optional spoken translation using Windows speech voices, local Ollama planning, scene analysis, three separately planned short edits, an unchanged full-source copy, optional branding, silence detection, and platform-oriented exports.
+jamrig is a local-first Arabic/English video studio for Windows. The bilingual desktop app and CLI support automatic speech transcription, locally translated Arabic or English captions, bilingual captions, optional spoken translation using Windows speech voices, local Ollama planning, scene analysis, optional duck/beep/mute profanity censoring, three separately planned short edits, an unchanged full-source copy, optional branding, silence detection, and platform-oriented exports.
 
 > **Beta scope:** Director renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only. Translation uses the optional local `qwen2.5:3b` Ollama model; dubbing uses an installed Windows SAPI voice. Review captions and audio before publishing. The setup executable is built on a Windows runner; unsigned SmartScreen warnings may occur.
 
@@ -9,6 +9,8 @@ jamrig is a local-first Arabic/English video studio for Windows. The bilingual d
 Choose a video, output folder, platforms and resolution. Select the on-screen text independently: original speech, Arabic translation, English translation or source plus translation. You may also select Arabic or English voice dubbing, or leave it disabled. Translation uses the local `qwen2.5:3b` model after confirmation; dubbing uses the matching speech voice installed in Windows. Enable scene analysis for visual context, then enable Director to create and render three independent edits.
 
 The optional logo and opening-jingle checkboxes let you select or disable each asset. They apply to short edits only. The jingle is a user-supplied audio file; the app does not generate new music yet. The full-original file remains unchanged. Keyword overlays are restricted to terms found in the transcript or scene evidence; the app does not promise search ranking or insert unrelated terms.
+
+Choose **Duck quack**, **Beep**, or **Mute** to cover recognized profanity and phrases in edited audio. The editable list includes English and Arabic defaults such as `fuck`, `فك`, and `يا كلب`. This uses Whisper's word timings, so recognition can miss or mishear speech; review the result. It applies to platform exports and short edits, including dubbed audio. Full Original remains an exact copy without censorship.
 
 ### Four outputs
 
@@ -34,7 +36,7 @@ python -m pip install -e ".[whisper,tts]"
 python -m app.gui
 ```
 
-Install Ollama from [ollama.com/download/windows](https://ollama.com/download/windows), start its local service, then use **Manage local AI models** in the app. The first model pull needs Internet and disk space; inference runs on the computer. The app blocks non-loopback Ollama URLs and explicit cloud model tags. On an 8 GB GPU, use one AI stage at a time.
+Install Ollama from [ollama.com/download/windows](https://ollama.com/download/windows), start its local service, then use **Manage local AI models** in the app. The manager offers DeepSeek R1 8B for planning, Qwen3-VL 4B for visual scene analysis, and Qwen2.5 3B for Arabic/English translation. Each is a separate optional download; they are not bundled or auto-downloaded. See [local model sizes, roles and license notes](docs/LOCAL_AI_MODELS_AR.md). The first model pull needs Internet and disk space; inference runs on the computer. The app blocks non-loopback Ollama URLs and explicit cloud model tags. On an 8 GB GPU, use one AI stage at a time.
 
 To run the CLI:
 
@@ -42,6 +44,12 @@ To run the CLI:
 python -m app.cli doctor
 python -m app.cli analyze --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\JamrigOutput"
 python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\JamrigOutput" --platform youtube --resolution 1080p
+```
+
+To cover specific words with a duck quack (this CLI option replaces the default censor list):
+
+```powershell
+python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\JamrigOutput" --platform youtube --censor-sound duck --censor-words fuck "يا كلب"
 ```
 
 To enable Arabic/English translation and voice dubbing, install and run Ollama, then download `qwen2.5:3b` from Model Manager. To create English text and Arabic dubbed audio, run:
