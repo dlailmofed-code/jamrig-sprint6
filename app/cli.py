@@ -26,6 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--shorts-count", type=int, default=3)
         p.add_argument("--vision-base-url", default="http://127.0.0.1:11434", help="Local Ollama URL (loopback only)")
         p.add_argument("--vision-model", help="Vision model name")
+        p.add_argument("--profile", help="Creative profile, e.g. Gaming, Finance, Business")
+        p.add_argument("--spoken-language", choices=["auto", "ar", "en", "mixed"], default="auto")
     return parser
 
 
@@ -51,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         args.input, args.output_dir, platforms, args.resolution, args.transcribe,
         args.whisper_model, args.analyze_scenes, args.shorts_count,
         args.vision_base_url, args.vision_model, use_director=args.use_director,
+        profile=args.profile, spoken_language=args.spoken_language,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

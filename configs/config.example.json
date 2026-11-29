@@ -35,6 +35,15 @@
     "resolution": "1080p",
     "shorts_count": 3,
     "add_captions": true,
-    "add_outro": true
+    "add_outro": true,
+    "profile": "auto",
+    "spoken_language": "auto",
+    "outputs": ["promo_hook", "promo_story", "promo_value", "full_original"],
+    "branding": {
+      "enable_logo": false,
+      "logo_path": "",
+      "enable_jingle": false,
+      "jingle_path": ""
+    }
   }
 }

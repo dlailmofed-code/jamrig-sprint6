@@ -16,6 +16,7 @@ def build_brain_report(
     quality: dict[str, Any],
     warnings: list[str],
     library_version: int = 1,
+    creative_plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     text = " ".join(str(row.get("text", "")) for row in transcript)
     return {
@@ -40,6 +41,7 @@ def build_brain_report(
             "library_version": library_version,
         },
         "outputs": {name: {"path": path, "status": "completed"} for name, path in outputs.items()},
+        "creative_director": creative_plan or {"status": "not_run"},
         "quality_control": quality,
         "recommendations": ["Review vertical framing before publication", "Review captions for Arabic RTL presentation"],
         "warnings": warnings,

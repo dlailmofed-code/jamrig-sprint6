@@ -11,6 +11,7 @@ from engine.media import probe_media, write_manifest
 from engine.project_memory import ProjectMemory
 from engine.promo_render import render_promo
 from engine.quality import check_outputs
+from engine.output_planner import plan_four_outputs
 from engine.render import detect_silences, render_platform, render_without_silence
 from engine.understanding import analyze_video_scenes
 from engine.transcribe import transcribe_to_srt
@@ -43,6 +44,8 @@ def process_video(
     progress_callback: ProgressCallback | None = None,
     use_director: bool = False,
     director_model: str = "deepseek-r1:8b",
+    profile: str | None = None,
+    spoken_language: str = "auto",
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -133,12 +136,29 @@ def process_video(
                 warnings.append(f"director_plan_failed:{exc}; existing heuristic promo plan retained")
         else:
             warnings.append("director_plan_skipped:no transcript or scene analysis available")
+    named_promo_types = ("promo_hook", "promo_story", "promo_value")
     for index, promo in enumerate(promo_plan, start=1):
         report_progress(82 + int(12 * (index - 1) / max(len(promo_plan), 1)), f"promo:{index}")
         target = destination / f"{source.stem}.promo_{index:02d}.mp4"
         render_promo(source, target, promo["start"], promo["end"])
         outputs[f"promo_{index:02d}"] = str(target)
         expected_dimensions[f"promo_{index:02d}"] = (1080, 1920)
+        if index <= len(named_promo_types):
+            named = named_promo_types[index - 1]
+            named_target = destination / f"{source.stem}.{named}.mp4"
+            if named_target != target:
+                named_target.write_bytes(target.read_bytes())
+            outputs[named] = str(named_target)
+            expected_dimensions[named] = (1080, 1920)
+    output_plan = plan_four_outputs(transcript_rows, scene_analysis or [], promo_plan, spoken_language)
+    if profile:
+        output_plan["selected_profile"] = profile
+    full_original = outputs.get("youtube") or outputs.get("facebook") or str(clean)
+    outputs["full_original"] = full_original
+    expected_dimensions["full_original"] = platform_dims.get("youtube", dims) if outputs.get("youtube") else (info.width, info.height)
+    output_plan["outputs"]["full_original"]["path"] = full_original
+    output_plan_path = destination / "four_output_plan.json"
+    output_plan_path.write_text(json.dumps(output_plan, ensure_ascii=False, indent=2), encoding="utf-8")
     quality = check_outputs(outputs, expected_dimensions)
     if not quality["ok"]:
         warnings.append("quality_gate_failed: one or more output files did not pass media validation")
@@ -154,6 +174,7 @@ def process_video(
         quality=quality,
         warnings=warnings,
         library_version=int(library.get("version", 1)),
+        creative_plan=output_plan,
     )
     brain["content_category"] = infer_categories(evidence_text, library)
     brain_json, brain_html = write_brain_report(brain, destination)
@@ -173,6 +194,7 @@ def process_video(
         "captions": str(srt) if srt else None,
         "scene_count": len(scene_analysis or []),
         "promo_plan": promo_plan,
+        "four_output_plan": str(output_plan_path),
         "director_plan": str(director_plan_path) if director_plan_path else None,
         "director_render_decisions_applied": False,
         "outputs": outputs,
