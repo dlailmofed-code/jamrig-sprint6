@@ -30,7 +30,7 @@ On Windows 10/11 x64, install Python 3.11 x64 and Inno Setup 6. Then run PowerSh
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-$env:JAMRIG_VERSION = "0.5.0-beta2"
+$env:JAMRIG_VERSION = "0.5.0-beta3"
 .\installer\build_windows.ps1
 ```
 
