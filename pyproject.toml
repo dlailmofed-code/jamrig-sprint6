@@ -16,6 +16,9 @@ whisper = ["faster-whisper>=1.1,<2"]
 autocut = "app.cli:main"
 autocut-gui = "app.gui:main"
 
+[tool.setuptools.packages.find]
+include = ["app*", "engine*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
