@@ -4,15 +4,21 @@
 - [x] Media probe and output manifest
 - [x] Platform profiles and runtime estimate
 - [x] Scene detection and frame sampling
-- [x] Optional Arabic faster-whisper adapter
+- [x] Optional faster-whisper transcription with automatic speech-language detection
 - [x] Local vision adapter with safe fallback and configurable endpoint
 - [x] Initial automatic Shorts renderer and promo ranking
 - [x] Bilingual desktop Beta GUI with background pipeline worker
 - [x] Windows PyInstaller/Inno Setup build recipe and manual CI workflow
-- [x] GUI/pipeline smoke tests in Linux development environment
-- [ ] Clean Windows 10/11 x64 installer build and end-to-end smoke test
-- [ ] Director plan schema and validated story-aware edit decisions
-- [ ] Arabic RTL caption styling, timing, and licensed font packaging
-- [ ] Effects, motion presets, thumbnail/intro/outro
+- [x] Director v2 with validated, non-overlapping Hook, Promo and Story intervals
+- [x] Full Original bit-for-bit copy, independent from silence removal and branding
+- [x] Category playbooks for Gaming, Finance, Business, Technology, Education, Entertainment, Sports, Health, Travel and Food
+- [x] User-selectable logo and opening-jingle files with independent GUI toggles
+- [x] Caption and evidence-based keyword overlay tracks for short edits
+- [x] Gaming vertical framing that preserves the full gameplay frame
+- [x] Unit tests and compile/config checks in Linux development environment
+- [ ] Real-media FFmpeg integration test on Linux and clean Windows 10/11 x64 installer build/smoke test
+- [ ] Professional RTL caption styling and licensed font packaging
+- [ ] Face/player-aware reframing, long-form EDL application and advanced effects
+- [ ] Optional AI jingle generation
 - [ ] Quality review and repair loop
 - [ ] Secure phone control through an expiring HTTPS link

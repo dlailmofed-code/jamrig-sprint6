@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Callable
 
 from engine.director import build_director_plan
 from engine.brain_report import build_brain_report, write_brain_report
+from engine.creative_profiles import detect_profiles
 from engine.library import infer_categories, load_library
 from engine.media import probe_media, write_manifest
 from engine.project_memory import ProjectMemory
 from engine.promo_render import render_promo
 from engine.quality import check_outputs
-from engine.output_planner import plan_four_outputs
-from engine.render import detect_silences, render_platform, render_without_silence
+from engine.output_planner import OUTPUT_TYPES, plan_four_outputs
+from engine.render import _keep_ranges, detect_silences, render_platform, render_without_silence
 from engine.understanding import analyze_video_scenes
-from engine.transcribe import transcribe_to_srt
+from engine.transcribe import transcribe_to_srt, write_clip_srt, write_kept_srt, write_overlay_srt
 from engine.vision import VisionAnalyzer
 
 
@@ -25,9 +27,40 @@ def _load_transcript(path: Path | None) -> list[dict]:
     if not path or not path.exists():
         return []
     try:
-        return json.loads(path.read_text(encoding="utf-8")).get("segments", [])
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data.get("segments", []) if isinstance(data, dict) else []
     except (OSError, ValueError):
         return []
+
+
+def _load_transcript_metadata(path: Path | None) -> dict:
+    if not path or not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _spoken_language(transcript: list[dict], detected: str = "unknown") -> str:
+    text = " ".join(str(row.get("text", "")) for row in transcript if isinstance(row, dict))
+    arabic_letters = sum("\u0600" <= char <= "\u06ff" for char in text)
+    latin_letters = sum(char.isascii() and char.isalpha() for char in text)
+    if arabic_letters >= 4 and latin_letters >= 4:
+        return "mixed"
+    if arabic_letters >= 4:
+        return "ar"
+    if latin_letters >= 4:
+        return "en"
+    return detected if detected in {"ar", "en", "mixed"} else "unknown"
+
+
+def _copy_full_original(source: Path, destination: Path) -> Path:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if source.resolve() != destination.resolve():
+        shutil.copy2(source, destination)
+    return destination
 
 
 def process_video(
@@ -46,6 +79,8 @@ def process_video(
     director_model: str = "deepseek-r1:8b",
     profile: str | None = None,
     spoken_language: str = "auto",
+    logo_path: str | None = None,
+    jingle_path: str | None = None,
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -54,29 +89,44 @@ def process_video(
     source = Path(input_path).resolve()
     destination = Path(output_dir).resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    for label, media_path in (("logo", logo_path), ("jingle", jingle_path)):
+        if media_path and not Path(media_path).expanduser().is_file():
+            raise FileNotFoundError(f"Configured {label} file does not exist: {media_path}")
+    logo_path = str(Path(logo_path).expanduser().resolve()) if logo_path else None
+    jingle_path = str(Path(jingle_path).expanduser().resolve()) if jingle_path else None
+
     report_progress(3, "probe")
     info = probe_media(source)
     report_progress(8, "manifest")
     manifest = write_manifest(info, destination, resolution, platforms)
     srt = None
     transcript = None
+    transcription_meta: dict = {}
     warnings: list[str] = []
     if transcribe:
         report_progress(15, "transcribe")
         try:
-            srt, transcript = transcribe_to_srt(source, destination, whisper_model)
-            transcription_meta = json.loads(transcript.read_text(encoding="utf-8"))
+            # Whisper auto-detects the speech; captions retain the original spoken words/script.
+            srt, transcript = transcribe_to_srt(source, destination, whisper_model, language="auto")
+            transcription_meta = _load_transcript_metadata(transcript)
             if transcription_meta.get("fallback_reason"):
                 warnings.append(
                     "whisper_cpu_fallback: CUDA could not be initialized; transcript metadata contains the reason"
                 )
         except RuntimeError as exc:
             warnings.append(str(exc))
+    transcript_rows = _load_transcript(transcript)
     report_progress(30, "silence_detect")
     silences = detect_silences(source)
     clean = destination / f"{source.stem}.clean.mp4"
     report_progress(38, "clean_render")
     render_without_silence(source, clean, info.duration_seconds, silences)
+    platform_srt = srt
+    if srt and transcript_rows:
+        retimed_srt = destination / f"{source.stem}.captions.clean.srt"
+        platform_srt = write_kept_srt(
+            transcript_rows, _keep_ranges(info.duration_seconds, silences), retimed_srt
+        )
     dims = {"1080p": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}[resolution.lower()]
     vertical_dims = {"1080p": (1080, 1920), "2k": (1440, 2560), "4k": (2160, 3840)}[resolution.lower()]
     platform_dims = {"youtube": dims, "facebook": dims, "tiktok": vertical_dims, "instagram": vertical_dims}
@@ -89,22 +139,25 @@ def process_video(
         progress = 42 + int(33 * index / max(len(platforms), 1))
         report_progress(progress, f"platform:{platform}")
         target = destination / f"{source.stem}.{platform}.mp4"
-        render_platform(clean, target, *platform_dims[platform], fps=info.fps or None, subtitle_path=srt)
+        render_platform(clean, target, *platform_dims[platform], fps=info.fps or None, subtitle_path=platform_srt)
         outputs[platform] = str(target)
         expected_dimensions[platform] = platform_dims[platform]
 
     scene_analysis = None
-    promo_plan = []
-    transcript_rows = _load_transcript(transcript)
+    promo_plan: list[dict] = []
     if analyze_scenes:
         report_progress(78, "scene_analysis")
         try:
             vision = VisionAnalyzer(base_url=vision_base_url, model=vision_model)
             # Analyze the original timeline so scene, transcript, and Director timestamps stay aligned.
-            scene_analysis, promo_plan = analyze_video_scenes(str(source), max(0.1, info.duration_seconds), destination / "understanding", vision=vision, count=shorts_count, transcript=transcript_rows)
+            scene_analysis, promo_plan = analyze_video_scenes(
+                str(source), max(0.1, info.duration_seconds), destination / "understanding",
+                vision=vision, count=shorts_count, transcript=transcript_rows,
+            )
             if transcript_rows:
-                # The current scene pass is visual-first; transcript-aware ranking is kept in promo_plan.json for next render pass.
-                (destination / "transcript_for_ranking.json").write_text(json.dumps(transcript_rows, ensure_ascii=False, indent=2), encoding="utf-8")
+                (destination / "transcript_for_ranking.json").write_text(
+                    json.dumps(transcript_rows, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
             if any((scene.get("visual") or {}).get("source") == "fallback" for scene in scene_analysis or []):
                 warnings.append("vision_fallback_used: no confirmed vision-model analysis for one or more scenes")
             if any(scene.get("model_unload_warning") for scene in scene_analysis or []):
@@ -118,45 +171,123 @@ def process_video(
         if transcript_rows or scene_analysis:
             try:
                 silence_rows = [{"start": item.start, "end": item.end} for item in silences]
+                language = _spoken_language(
+                    transcript_rows, str(transcription_meta.get("language") or "unknown").lower()
+                )
                 director_plan = build_director_plan(
                     info.duration_seconds,
                     transcript_rows,
                     scene_analysis or [],
                     silence_rows,
                     model=director_model,
+                    speech_language=language,
+                    profile=profile,
                 )
                 director_plan["model"] = director_model
                 director_plan_path = destination / "director_plan.json"
                 director_plan_path.write_text(
                     json.dumps(director_plan, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-                if director_plan["promo_candidates"]:
-                    promo_plan = director_plan["promo_candidates"][:shorts_count]
             except (RuntimeError, OSError, ValueError) as exc:
-                warnings.append(f"director_plan_failed:{exc}; existing heuristic promo plan retained")
+                warnings.append(f"director_plan_failed:{exc}; heuristic promo plan retained without claiming four independent edits")
         else:
             warnings.append("director_plan_skipped:no transcript or scene analysis available")
-    named_promo_types = ("promo_hook", "promo_story", "promo_value")
-    for index, promo in enumerate(promo_plan, start=1):
-        report_progress(82 + int(12 * (index - 1) / max(len(promo_plan), 1)), f"promo:{index}")
-        target = destination / f"{source.stem}.promo_{index:02d}.mp4"
-        render_promo(source, target, promo["start"], promo["end"])
-        outputs[f"promo_{index:02d}"] = str(target)
-        expected_dimensions[f"promo_{index:02d}"] = (1080, 1920)
-        if index <= len(named_promo_types):
-            named = named_promo_types[index - 1]
-            named_target = destination / f"{source.stem}.{named}.mp4"
-            if named_target != target:
-                named_target.write_bytes(target.read_bytes())
-            outputs[named] = str(named_target)
-            expected_dimensions[named] = (1080, 1920)
-    output_plan = plan_four_outputs(transcript_rows, scene_analysis or [], promo_plan, spoken_language)
+
+    director_output_plans = director_plan.get("output_plans") if director_plan else None
+    evidence_for_profile = " ".join(str(row.get("text", "")) for row in transcript_rows)
+    evidence_for_profile += " " + " ".join(
+        str((scene.get("visual") or {}).get("summary", ""))
+        for scene in scene_analysis or [] if isinstance(scene.get("visual") or {}, dict)
+    )
+    content_profiles = director_plan.get("content_profiles", []) if director_plan else detect_profiles(evidence_for_profile)
+    if profile and profile.casefold() not in {"auto", "general"}:
+        content_profiles = [profile, *content_profiles]
+    preserve_gameplay_frame = any("gaming" in str(name).casefold() for name in content_profiles)
+    if director_output_plans:
+        for index, output_type in enumerate(OUTPUT_TYPES[:3], start=1):
+            plan = director_output_plans[output_type]
+            evidence_text = " ".join(str(row.get("text", "")) for row in transcript_rows)
+            evidence_text += " " + " ".join(
+                str((scene.get("visual") or {}).get("summary", ""))
+                for scene in scene_analysis or [] if isinstance(scene.get("visual") or {}, dict)
+            )
+            evidence_folded = evidence_text.casefold()
+            overlay_text = str(plan.get("overlay_text", "")).strip()
+            if overlay_text and overlay_text.casefold() not in evidence_folded:
+                plan["overlay_text"] = ""
+                warnings.append(f"director_overlay_removed:{output_type}:not found in transcript or scene evidence")
+            plan["keywords"] = [
+                word for word in plan.get("keywords", [])
+                if isinstance(word, str) and word.casefold() in evidence_folded
+            ]
+            report_progress(82 + int(12 * (index - 1) / 3), f"promo:{output_type}")
+            captions_path = destination / f"{source.stem}.{output_type}.captions.srt"
+            write_clip_srt(transcript_rows, plan["start"], plan["end"], captions_path)
+            overlay_path = destination / f"{source.stem}.{output_type}.overlay.srt"
+            write_overlay_srt(plan.get("overlay_text", ""), plan["end"] - plan["start"], overlay_path)
+            target = destination / f"{source.stem}.{output_type}.mp4"
+            render_promo(
+                source, target, plan["start"], plan["end"],
+                captions_path=captions_path if transcript_rows else None,
+                overlay_path=overlay_path if plan.get("overlay_text") else None,
+                logo_path=logo_path,
+                jingle_path=jingle_path,
+                preserve_full_frame=preserve_gameplay_frame,
+            )
+            outputs[output_type] = str(target)
+            expected_dimensions[output_type] = (1080, 1920)
+            plan["path"] = str(target)
+            plan["captions_path"] = str(captions_path) if transcript_rows else None
+            plan["branding"] = {"logo_enabled": bool(logo_path), "jingle_enabled": bool(jingle_path)}
+            # Keep the older promo_01 alias for existing automation; it references the first real edit.
+            if index == 1:
+                alias = destination / f"{source.stem}.promo_01.mp4"
+                if alias != target:
+                    shutil.copy2(target, alias)
+                outputs["promo_01"] = str(alias)
+                expected_dimensions["promo_01"] = (1080, 1920)
+
+    elif promo_plan:
+        # Legacy scene-only previews remain available, but are not mislabeled as the four independent outputs.
+        for index, promo in enumerate(promo_plan, start=1):
+            report_progress(82 + int(12 * (index - 1) / max(len(promo_plan), 1)), f"promo:{index}")
+            target = destination / f"{source.stem}.promo_{index:02d}.mp4"
+            render_promo(
+                source, target, promo["start"], promo["end"],
+                logo_path=logo_path, jingle_path=jingle_path,
+                preserve_full_frame=preserve_gameplay_frame,
+            )
+            outputs[f"promo_{index:02d}"] = str(target)
+            expected_dimensions[f"promo_{index:02d}"] = (1080, 1920)
+
+    full_original = destination / f"{source.stem}.full_original{source.suffix or '.mp4'}"
+    _copy_full_original(source, full_original)
+    outputs["full_original"] = str(full_original)
+    expected_dimensions["full_original"] = (info.width, info.height)
+    transcript_language = _spoken_language(
+        transcript_rows, str(transcription_meta.get("language") or spoken_language or "unknown").lower()
+    )
+    output_plan = plan_four_outputs(
+        transcript_rows, scene_analysis or [], promo_plan, transcript_language,
+        profile=profile,
+        director_plans=director_output_plans,
+        full_original_path=str(full_original),
+    )
+    for output_type in OUTPUT_TYPES[:3]:
+        if output_type in outputs and output_type in output_plan["outputs"]:
+            output_plan["outputs"][output_type]["path"] = outputs[output_type]
+            output_plan["outputs"][output_type]["status"] = "rendered"
     if profile:
         output_plan["selected_profile"] = profile
-    full_original = outputs.get("youtube") or outputs.get("facebook") or str(clean)
-    outputs["full_original"] = full_original
-    expected_dimensions["full_original"] = platform_dims.get("youtube", dims) if outputs.get("youtube") else (info.width, info.height)
-    output_plan["outputs"]["full_original"]["path"] = full_original
+    output_plan["outputs"]["full_original"]["status"] = "rendered"
+    output_plan["outputs"]["full_original"]["end"] = info.duration_seconds
+    output_plan["branding"] = {
+        "logo_enabled": bool(logo_path),
+        "logo_path": logo_path,
+        "jingle_enabled": bool(jingle_path),
+        "jingle_path": jingle_path,
+        "applied_to": [name for name in OUTPUT_TYPES[:3] if name in outputs],
+    }
     output_plan_path = destination / "four_output_plan.json"
     output_plan_path.write_text(json.dumps(output_plan, ensure_ascii=False, indent=2), encoding="utf-8")
     quality = check_outputs(outputs, expected_dimensions)
@@ -192,12 +323,15 @@ def process_video(
         "silences": [{"start": s.start, "end": s.end} for s in silences],
         "transcript": str(transcript) if transcript else None,
         "captions": str(srt) if srt else None,
+        "spoken_language": transcript_language,
         "scene_count": len(scene_analysis or []),
         "promo_plan": promo_plan,
         "four_output_plan": str(output_plan_path),
         "director_plan": str(director_plan_path) if director_plan_path else None,
-        "director_render_decisions_applied": False,
+        "director_render_decisions_applied": bool(director_output_plans),
+        "director_longform_render_decisions_applied": False,
         "outputs": outputs,
+        "branding": output_plan["branding"],
         "quality": quality,
         "brain_report": str(brain_json),
         "brain_report_html": str(brain_html),

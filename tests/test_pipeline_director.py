@@ -1,17 +1,26 @@
 import json
+import shutil
 from pathlib import Path
 
 from engine.media import MediaInfo
 import engine.pipeline as pipeline
 
 
-def test_pipeline_writes_advisory_plan_and_uses_its_promo_candidates(tmp_path: Path, monkeypatch):
+def _clip(start, end, title):
+    return {
+        "start": start, "end": end, "title": title, "hook": f"{title} opening",
+        "reason": f"Evidence supports {title.lower()}.", "overlay_text": "كرت شاشة", "keywords": ["كرت شاشة"],
+        "status": "planned",
+    }
+
+
+def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp_path: Path, monkeypatch):
     source = tmp_path / "sample.mp4"
-    source.write_bytes(b"fixture")
+    source.write_bytes(b"original-fixture-bytes")
     info = MediaInfo(
-        path=str(source), duration_seconds=10.0, width=640, height=360,
+        path=str(source), duration_seconds=90.0, width=640, height=360,
         fps=30.0, video_codec="h264", audio_codec="aac",
-        format_name="mp4", size_bytes=7,
+        format_name="mp4", size_bytes=22,
     )
     monkeypatch.setattr(pipeline, "probe_media", lambda _path: info)
 
@@ -31,23 +40,29 @@ def test_pipeline_writes_advisory_plan_and_uses_its_promo_candidates(tmp_path: P
     monkeypatch.setattr(pipeline, "render_platform", create_output)
     monkeypatch.setattr(
         pipeline, "analyze_video_scenes",
-        lambda *_args, **_kwargs: ([{"index": 0, "visual": {"source": "vision_model"}}], []),
+        lambda *_args, **_kwargs: ([{"index": 0, "start": 0, "end": 90, "visual": {"source": "vision_model", "summary": "a gaming PC"}}], []),
     )
     monkeypatch.setattr(pipeline, "render_promo", create_output)
     monkeypatch.setattr(
         pipeline, "build_director_plan",
         lambda *_args, **_kwargs: {
-            "version": 1,
-            "duration": 10.0,
-            "story_summary": "A concise demonstration.",
-            "keep_ranges": [{"start": 0.0, "end": 10.0, "reason": "contains the point"}],
+            "version": 2,
+            "duration": 90.0,
+            "story_summary": "A concise gaming demonstration.",
+            "content_profiles": ["Gaming"],
+            "spoken_language": "ar",
+            "keep_ranges": [{"start": 0.0, "end": 90.0, "reason": "contains the point"}],
             "remove_ranges": [],
             "scene_order": [0],
-            "promo_candidates": [{
-                "start": 0.0, "end": 6.0, "title": "The result", "hook": "A useful result",
-                "reason": "complete idea with context",
-            }],
-            "render_decisions_applied": False,
+            "output_plans": {
+                "promo_hook": _clip(0.0, 10.0, "The hook"),
+                "promo": _clip(15.0, 35.0, "The promo"),
+                "story": _clip(40.0, 70.0, "The story"),
+                "full_original": _clip(0.0, 90.0, "Full original"),
+            },
+            "promo_candidates": [],
+            "promo_render_decisions_applied": True,
+            "longform_render_decisions_applied": False,
         },
     )
 
@@ -57,9 +72,15 @@ def test_pipeline_writes_advisory_plan_and_uses_its_promo_candidates(tmp_path: P
     )
     plan_path = Path(report["director_plan"])
     saved_plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    output_plan = json.loads(Path(report["four_output_plan"]).read_text(encoding="utf-8"))
 
     assert plan_path.name == "director_plan.json"
-    assert saved_plan["story_summary"] == "A concise demonstration."
-    assert report["director_render_decisions_applied"] is False
-    assert report["promo_plan"][0]["title"] == "The result"
-    assert Path(report["outputs"]["promo_01"]).is_file()
+    assert saved_plan["story_summary"] == "A concise gaming demonstration."
+    assert report["director_render_decisions_applied"] is True
+    assert report["director_longform_render_decisions_applied"] is False
+    assert {"promo_hook", "promo", "story", "full_original"}.issubset(report["outputs"])
+    assert Path(report["outputs"]["promo_hook"]).is_file()
+    assert Path(report["outputs"]["promo"]).is_file()
+    assert Path(report["outputs"]["story"]).is_file()
+    assert Path(report["outputs"]["full_original"]).read_bytes() == source.read_bytes()
+    assert output_plan["outputs"]["promo"]["status"] == "rendered"

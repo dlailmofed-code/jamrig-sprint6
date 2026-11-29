@@ -28,6 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--vision-model", help="Vision model name")
         p.add_argument("--profile", help="Creative profile, e.g. Gaming, Finance, Business")
         p.add_argument("--spoken-language", choices=["auto", "ar", "en", "mixed"], default="auto")
+        p.add_argument("--logo", help="Optional transparent logo image for short edits")
+        p.add_argument("--jingle", help="Optional opening-audio file for short edits")
     return parser
 
 
@@ -54,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         args.whisper_model, args.analyze_scenes, args.shorts_count,
         args.vision_base_url, args.vision_model, use_director=args.use_director,
         profile=args.profile, spoken_language=args.spoken_language,
+        logo_path=args.logo, jingle_path=args.jingle,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

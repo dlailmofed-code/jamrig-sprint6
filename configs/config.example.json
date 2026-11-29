@@ -25,7 +25,7 @@
   "transcription": {
     "provider": "faster-whisper-local",
     "model": "large-v3-turbo",
-    "language": "ar",
+    "language": "auto",
     "device": "cuda",
     "compute_type": "int8_float16",
     "batch_size": 1
@@ -38,7 +38,7 @@
     "add_outro": true,
     "profile": "auto",
     "spoken_language": "auto",
-    "outputs": ["promo_hook", "promo_story", "promo_value", "full_original"],
+    "outputs": ["promo_hook", "promo", "story", "full_original"],
     "branding": {
       "enable_logo": false,
       "logo_path": "",

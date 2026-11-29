@@ -1,12 +1,23 @@
 # AutoCut AI Studio
 
-AutoCut AI Studio is a local-only video-processing project for Windows. The Beta includes a bilingual desktop GUI (Arabic/English), a command-line interface, local Ollama model management, optional Arabic transcription, scene analysis, advisory Director planning, silence detection/removal, and platform-oriented MP4 exports.
+AutoCut AI Studio is a local-first video-processing project for Windows. The bilingual desktop app and CLI support local Ollama planning, optional faster-whisper transcription with automatic speech-language detection, scene analysis, three separately planned short edits, a bit-for-bit full-source copy, optional branding, silence detection, and platform-oriented exports.
 
-> **Beta scope:** this is not yet the final autonomous editor. Director keep/remove ranges are advisory only; full story-aware long-form cutting, professional RTL caption styling, advanced effects, automatic quality repair, phone control, and Windows clean-install validation remain incomplete. Model inference is restricted to Ollama on loopback; missing local models produce a marked fallback or warning.
+> **Beta scope:** the Director now renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only and do not alter the full source. The gaming vertical format preserves the full gameplay frame over a blurred background, but does not yet track players or reframe around faces. Review captions and all AI suggestions before publishing. Model inference remains local through loopback Ollama; Windows packaging and clean-install behavior are not verified from this Linux development environment.
 
 ## Beta desktop app
 
-The GUI lets you choose a video, output folder, platforms and resolution, then launches processing in a background worker. Model Manager checks local Ollama and offers individually confirmed downloads for DeepSeek R1 8B and Qwen3-VL 4B; model weights are not bundled. The optional DeepSeek Director can select promo candidates and writes `director_plan.json`, but does not apply story cuts to the long-form output. The app asks before overwriting known output files. The percentage is a stage milestone, not a live FFmpeg frame-level estimate.
+Choose a video, output folder, platforms and resolution. Enable transcription to caption the actual spoken language (Arabic, English or mixed) without translating the speaker. Enable scene analysis for visual context, then enable Director to create and render three independent edits. Scene analysis requires the local `qwen3-vl:4b` model; text planning requires `deepseek-r1:8b`. Model weights are downloaded only when selected in Model Manager.
+
+The optional logo and opening-jingle checkboxes let you select or disable each asset. They apply to short edits only. The jingle is a user-supplied audio file; the app does not generate new music yet. The full-original file remains unchanged. Keyword overlays are restricted to terms found in the transcript or scene evidence; the app does not promise search ranking or insert unrelated terms.
+
+### Four outputs
+
+- `*.promo_hook.mp4`: short, evidence-led opening hook.
+- `*.promo.mp4`: standalone promotional edit with a truthful message.
+- `*.story.mp4`: short narrative that retains necessary context and payoff.
+- `*.full_original.<source extension>`: exact copy of the complete input file.
+
+The three short edits use different, non-overlapping source intervals. Their target durations adapt to shorter inputs. Review `director_plan.json`, `four_output_plan.json`, and `processing_report.json` before publishing. See [docs/DIRECTOR_OUTPUTS_AR.md](docs/DIRECTOR_OUTPUTS_AR.md) for activation steps, category playbooks, CLI use and limitations.
 
 ### Windows packaging
 
@@ -33,19 +44,19 @@ python -m app.cli analyze --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\Au
 python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\AutoCutOutput" --platform youtube --resolution 1080p
 ```
 
-To analyze scenes and render up to three vertical promotional clips, enable the option in the GUI or use:
+To enable automatic speech-language captions, scene understanding and the four-output Director, install `faster-whisper`, install `deepseek-r1:8b`, and run:
 
 ```powershell
-python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\AutoCutOutput" --analyze-scenes --shorts-count 3
+python -m app.cli process `
+  --input "C:\Videos\gameplay.mp4" `
+  --output-dir "C:\Videos\AutoCutOutput" `
+  --platform youtube --transcribe --analyze-scenes --use-director `
+  --profile Gaming --logo "C:\Brand\logo.png" --jingle "C:\Brand\intro.wav"
 ```
 
-To additionally create an advisory Director plan using local DeepSeek (after installing `deepseek-r1:8b`):
+Remove `--logo` or `--jingle` to disable the respective asset. In the GUI, use their independent checkboxes and file buttons. Set `--profile Finance` or `--profile Business` for those categories; automatic detection also covers Technology, Education, Entertainment, Sports, Health, Travel and Food. Finance edits preserve risk/date context and do not turn commentary into buy/sell advice. Business edits retain figures and avoid turning one example into a general promise.
 
-```powershell
-python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\AutoCutOutput" --analyze-scenes --use-director --vision-base-url "http://127.0.0.1:11434" --vision-model "qwen3-vl:4b"
-```
-
-Arabic transcription uses local `faster-whisper` (`large-v3-turbo` by default). The GUI confirms before first-use model weights may download. Weight files and licenses are separate from the app. If CUDA initialization fails, the adapter tries CPU int8 and records the fallback. The actual Ollama models have not yet been benchmarked on the target Windows/RTX system.
+Whisper detects the dominant spoken language automatically. When transcript segments contain both Arabic and Latin-script speech, the report marks them as mixed, and captions keep the speaker's words as spoken. Automatic transcription can misrecognize accents, overlapping speech and game audio; review it before publication. YouTube recommends accurate, concise titles and relevant descriptions and warns against misleading metadata and repetitive automated content. Relevant wording may help discoverability, but Google/YouTube indexing and ranking are not guaranteed.
 
 ## Tests
 
@@ -54,7 +65,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The pipeline does not modify the source video. It writes a manifest and a `processing_report.json` in the selected output folder. Review output videos before publishing: automatic silence removal can cut pauses that matter to the speaker.
+The pipeline does not modify the source video. It writes a manifest and `processing_report.json` in the selected output folder. Silence removal is still used for platform exports, but it is not applied to Full Original.
 
 ## License
 

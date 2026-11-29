@@ -7,6 +7,7 @@ from engine.transcribe import transcribe_to_srt
 
 def test_transcription_falls_back_to_cpu_and_records_runtime(tmp_path, monkeypatch):
     calls = []
+    transcription_options = []
 
     class Word:
         start = 0.1
@@ -21,6 +22,7 @@ def test_transcription_falls_back_to_cpu_and_records_runtime(tmp_path, monkeypat
 
     class Info:
         language = "ar"
+        language_probability = 0.96
         duration = 0.5
 
     class FakeWhisperModel:
@@ -30,12 +32,13 @@ def test_transcription_falls_back_to_cpu_and_records_runtime(tmp_path, monkeypat
                 raise RuntimeError("CUDA libraries unavailable")
 
         def transcribe(self, *args, **kwargs):
+            transcription_options.append(kwargs)
             return iter([Segment()]), Info()
 
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel))
     media = tmp_path / "clip.mp4"
     media.write_bytes(b"fixture")
-    _srt, transcript_path = transcribe_to_srt(media, tmp_path / "out")
+    srt_path, transcript_path = transcribe_to_srt(media, tmp_path / "out", language="auto")
 
     data = json.loads(transcript_path.read_text(encoding="utf-8"))
     assert calls == [
@@ -43,5 +46,9 @@ def test_transcription_falls_back_to_cpu_and_records_runtime(tmp_path, monkeypat
         ("large-v3-turbo", "cpu", "int8"),
     ]
     assert data["device"] == "cpu"
+    assert data["language"] == "ar"
+    assert data["language_probability"] == 0.96
+    assert transcription_options[0]["language"] is None
+    assert srt_path.name == "clip.captions.srt"
     assert "CUDA libraries unavailable" in data["fallback_reason"]
     assert data["segments"][0]["text"] == "مرحبا"

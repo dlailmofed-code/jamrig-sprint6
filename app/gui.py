@@ -71,11 +71,16 @@ TEXT = {
         "platforms": "منصات الإخراج",
         "resolution": "الدقة",
         "extras_group": "خيارات اختيارية",
-        "transcribe": "إنشاء ترجمة عربية محلية (faster-whisper؛ أوزان النموذج تُنزّل عند الحاجة)",
+        "transcribe": "تفريغ الكلام وترجمته على الشاشة بلغة المتحدث (تلقائي: عربي/إنجليزي/مختلط)",
         "transcribe_download_confirm": "إذا لم تكن أوزان Whisper مخزنة محليًا فسيتم تنزيلها من الإنترنت عند أول استخدام. التفريغ نفسه يعمل على هذا الجهاز. هل تريد المتابعة؟",
         "scenes": "تحليل المشاهد وإنشاء مقاطع ترويجية قصيرة",
         "director": "إنشاء خطة مخرج محلية استشارية (DeepSeek؛ لا تطبّق قصّات القصة تلقائيًا)",
-        "director_hint": "تحتاج الخطة إلى تفريغ الكلام أو تحليل المشاهد، وتشغيل نموذج deepseek-r1:8b من إدارة النماذج. راجع director_plan.json.",
+        "director_hint": "ينشئ Hook وPromo وStory بنطاقات مستقلة، ويحفظ الأصل كاملًا دون قص. يحتاج تفريغًا أو تحليل مشاهد ونموذج deepseek-r1:8b. راجع director_plan.json وfour_output_plan.json.",
+        "logo_enable": "إضافة الشعار للمقاطع القصيرة",
+        "logo_choose": "اختيار صورة الشعار…",
+        "jingle_enable": "إضافة نغمة بداية للمقاطع القصيرة",
+        "jingle_choose": "اختيار ملف النغمة…",
+        "branding_hint": "اختر ملفًا بنفسك ثم فعّل مربعه. الأصل الكامل يبقى كما هو بلا شعار أو صوت إضافي.",
         "shorts_count": "عدد المقاطع",
         "vision_url": "عنوان Ollama المحلي",
         "vision_model": "اسم نموذج الرؤية",
@@ -83,10 +88,11 @@ TEXT = {
         "checking": "فحص الأدوات",
         "open_folder": "فتح مجلد النتائج",
         "ready": "جاهز — اختر فيديو ومجلد إخراج.",
-        "beta_note": "نسخة Beta: تزيل الصمت وتصدر نسخ المنصات. ليست بعد محررًا يفهم القصة بالكامل، والترجمة/المؤثرات المتقدمة غير متاحة.",
+        "beta_note": "المخرج يبني ثلاث مقاطع قصيرة مستقلة ويحتفظ بالأصل الكامل. راجع النصوص والكلمات المقترحة قبل النشر؛ لا توجد ضمانات لترتيب Google.",
         "tool_missing": "يلزم تثبيت FFmpeg وFFprobe وإضافتهما إلى PATH قبل المعالجة. بعد تثبيتهما أعد تشغيل التطبيق.",
         "input_missing": "اختر ملف فيديو موجودًا.",
         "output_missing": "اختر مجلد إخراج.",
+        "branding_missing": "اختر ملف الشعار أو النغمة المفعّلة، أو أوقف خيار الإضافة.",
         "platform_missing": "اختر منصة إخراج واحدة على الأقل.",
         "whisper_missing": "محرك faster-whisper غير موجود في هذا البناء. استخدم بناء Windows الافتراضي أو ثبّت الإضافة الاختيارية من مصدر المشروع.",
         "working": "تجري المعالجة… قد تستغرق وقتًا بحسب مدة الفيديو والدقة.",
@@ -142,11 +148,16 @@ TEXT = {
         "platforms": "Export platforms",
         "resolution": "Resolution",
         "extras_group": "Optional features",
-        "transcribe": "Generate local Arabic captions (faster-whisper; weights download if needed)",
+        "transcribe": "Transcribe and caption in the detected spoken language (Arabic/English/mixed)",
         "transcribe_download_confirm": "If Whisper weights are not cached locally, they will download from the Internet on first use. Transcription itself runs on this PC. Continue?",
         "scenes": "Analyze scenes and render short promotional clips",
         "director": "Generate an advisory local Director plan (DeepSeek; story cuts are not auto-applied)",
-        "director_hint": "Requires a transcript or scene analysis, plus deepseek-r1:8b from Model Manager. Review director_plan.json.",
+        "director_hint": "Creates independent Hook, Promo and Story edits and preserves the full source unchanged. Requires transcription or scene analysis and deepseek-r1:8b. Review director_plan.json and four_output_plan.json.",
+        "logo_enable": "Add logo to short edits",
+        "logo_choose": "Choose logo image…",
+        "jingle_enable": "Add an opening jingle to short edits",
+        "jingle_choose": "Choose jingle audio…",
+        "branding_hint": "Choose a file, then enable its checkbox. Full Original remains untouched, with no added logo or audio.",
         "shorts_count": "Clip count",
         "vision_url": "Local Ollama URL",
         "vision_model": "Vision model name",
@@ -154,10 +165,11 @@ TEXT = {
         "checking": "Check tools",
         "open_folder": "Open output folder",
         "ready": "Ready — choose a video and output folder.",
-        "beta_note": "Beta: removes silence and exports platform versions. Full story editing, advanced effects, and polished captions are not implemented yet.",
+        "beta_note": "Director builds three independent short edits and preserves the full source. Review suggested wording and keywords before publishing; ranking is not guaranteed.",
         "tool_missing": "FFmpeg and FFprobe must be installed and available on PATH. Restart the app after installing them.",
         "input_missing": "Choose an existing video file.",
         "output_missing": "Choose an output folder.",
+        "branding_missing": "Choose the enabled logo/jingle file, or turn that option off.",
         "platform_missing": "Select at least one output platform.",
         "whisper_missing": "The faster-whisper engine is not present in this build. Use the default Windows build or install the optional extra from the source checkout.",
         "working": "Processing… This may take a while depending on video length and resolution.",
@@ -206,12 +218,15 @@ class ProcessingWorker(QObject):
 
     def __init__(self, input_path: str, output_dir: str, platforms: list[str], resolution: str,
                  transcribe: bool, analyze_scenes: bool, shorts_count: int, use_director: bool,
-                 vision_url: str, vision_model: str, language: str):
+                 vision_url: str, vision_model: str, language: str,
+                 logo_path: str | None = None, jingle_path: str | None = None):
         super().__init__()
         self.args = (input_path, output_dir, platforms, resolution, transcribe,
                      analyze_scenes, shorts_count, vision_url, vision_model)
         self.use_director = use_director
         self.language = language
+        self.logo_path = logo_path
+        self.jingle_path = jingle_path
 
     @Slot()
     def run(self) -> None:
@@ -244,7 +259,8 @@ class ProcessingWorker(QObject):
 
         try:
             report = process_video(
-                *self.args, progress_callback=report_progress, use_director=self.use_director
+                *self.args, progress_callback=report_progress, use_director=self.use_director,
+                logo_path=self.logo_path, jingle_path=self.jingle_path,
             )
             self.succeeded.emit(report)
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
@@ -581,6 +597,26 @@ class MainWindow(QMainWindow):
         self.director_hint.setObjectName("hint")
         self.director_hint.setWordWrap(True)
         extras_layout.addWidget(self.director_hint)
+        self.logo_check = QCheckBox()
+        self.logo_edit = QLineEdit()
+        self.logo_edit.setReadOnly(True)
+        self.logo_browse = QPushButton()
+        self.logo_browse.clicked.connect(self._browse_logo)
+        self.logo_row = self._row(self.logo_edit, self.logo_browse)
+        self.jingle_check = QCheckBox()
+        self.jingle_edit = QLineEdit()
+        self.jingle_edit.setReadOnly(True)
+        self.jingle_browse = QPushButton()
+        self.jingle_browse.clicked.connect(self._browse_jingle)
+        self.jingle_row = self._row(self.jingle_edit, self.jingle_browse)
+        self.branding_hint = QLabel()
+        self.branding_hint.setObjectName("hint")
+        self.branding_hint.setWordWrap(True)
+        extras_layout.addWidget(self.logo_check)
+        extras_layout.addWidget(self.logo_row)
+        extras_layout.addWidget(self.jingle_check)
+        extras_layout.addWidget(self.jingle_row)
+        extras_layout.addWidget(self.branding_hint)
         scene_form = QFormLayout()
         scene_form.setContentsMargins(0, 0, 0, 0)
         self.shorts_label = QLabel()
@@ -695,6 +731,11 @@ class MainWindow(QMainWindow):
         self.scenes_check.setText(text["scenes"])
         self.use_director_check.setText(text["director"])
         self.director_hint.setText(text["director_hint"])
+        self.logo_check.setText(text["logo_enable"])
+        self.logo_browse.setText(text["logo_choose"])
+        self.jingle_check.setText(text["jingle_enable"])
+        self.jingle_browse.setText(text["jingle_choose"])
+        self.branding_hint.setText(text["branding_hint"])
         self.shorts_label.setText(text["shorts_count"])
         self.vision_url_label.setText(text["vision_url"])
         self.vision_model_label.setText(text["vision_model"])
@@ -711,6 +752,10 @@ class MainWindow(QMainWindow):
 
     def _restore_settings(self) -> None:
         self.output_edit.setText(self.settings_store.value("output_dir", self.output_edit.text()))
+        self.logo_edit.setText(self.settings_store.value("logo_path", ""))
+        self.jingle_edit.setText(self.settings_store.value("jingle_path", ""))
+        self.logo_check.setChecked(self.settings_store.value("logo_enabled", False, type=bool))
+        self.jingle_check.setChecked(self.settings_store.value("jingle_enabled", False, type=bool))
         resolution = self.settings_store.value("resolution", "1080p")
         index = self.resolution_combo.findText(resolution, Qt.MatchFlag.MatchFixedString)
         if index >= 0:
@@ -719,6 +764,10 @@ class MainWindow(QMainWindow):
     def _save_settings(self) -> None:
         self.settings_store.setValue("language", self.language)
         self.settings_store.setValue("output_dir", self.output_edit.text().strip())
+        self.settings_store.setValue("logo_path", self.logo_edit.text().strip())
+        self.settings_store.setValue("jingle_path", self.jingle_edit.text().strip())
+        self.settings_store.setValue("logo_enabled", self.logo_check.isChecked())
+        self.settings_store.setValue("jingle_enabled", self.jingle_check.isChecked())
         self.settings_store.setValue("resolution", self.resolution_combo.currentText())
 
     def _set_status(self, message: str) -> None:
@@ -748,6 +797,22 @@ class MainWindow(QMainWindow):
         )
         if path:
             self.output_edit.setText(path)
+
+    def _browse_logo(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, TEXT[self.language]["logo_choose"], self.logo_edit.text(),
+            "Image files (*.png *.webp *.jpg *.jpeg);;All files (*.*)"
+        )
+        if path:
+            self.logo_edit.setText(path)
+
+    def _browse_jingle(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, TEXT[self.language]["jingle_choose"], self.jingle_edit.text(),
+            "Audio files (*.wav *.mp3 *.m4a *.aac *.ogg *.flac);;All files (*.*)"
+        )
+        if path:
+            self.jingle_edit.setText(path)
 
     def _toggle_scene_options(self, enabled: bool) -> None:
         for widget in (self.shorts_label, self.shorts_spin, self.vision_url_label,
@@ -798,17 +863,24 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        if self.logo_check.isChecked() and not Path(self.logo_edit.text().strip()).is_file():
+            QMessageBox.warning(self, text["run"], text["branding_missing"])
+            return
+        if self.jingle_check.isChecked() and not Path(self.jingle_edit.text().strip()).is_file():
+            QMessageBox.warning(self, text["run"], text["branding_missing"])
+            return
 
         output.mkdir(parents=True, exist_ok=True)
         expected_outputs = [
             output / f"{source.stem}.clean.mp4",
+            output / f"{source.stem}.full_original{source.suffix or '.mp4'}",
             output / "processing_manifest.json",
             output / "processing_report.json",
         ]
         expected_outputs.extend(output / f"{source.stem}.{platform}.mp4" for platform in platforms)
         if self.transcribe_check.isChecked():
             expected_outputs.extend([
-                output / f"{source.stem}.ar.srt",
+                output / f"{source.stem}.captions.srt",
                 output / f"{source.stem}.transcript.json",
             ])
         if self.scenes_check.isChecked() or self.use_director_check.isChecked():
@@ -817,7 +889,10 @@ class MainWindow(QMainWindow):
                 for index in range(1, self.shorts_spin.value() + 1)
             )
         if self.use_director_check.isChecked():
-            expected_outputs.append(output / "director_plan.json")
+            expected_outputs.extend([
+                output / "director_plan.json",
+                *(output / f"{source.stem}.{name}.mp4" for name in ("promo_hook", "promo", "story")),
+            ])
         existing = [path for path in expected_outputs if path.exists()]
         if existing:
             answer = QMessageBox.question(
@@ -844,6 +919,8 @@ class MainWindow(QMainWindow):
             self.transcribe_check.isChecked(), self.scenes_check.isChecked(),
             self.shorts_spin.value(), self.use_director_check.isChecked(), self.vision_url_edit.text().strip(),
             self.vision_model_edit.text().strip(), self.language,
+            self.logo_edit.text().strip() if self.logo_check.isChecked() else None,
+            self.jingle_edit.text().strip() if self.jingle_check.isChecked() else None,
         )
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.run)

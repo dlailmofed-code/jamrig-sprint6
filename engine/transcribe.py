@@ -5,7 +5,15 @@ import json
 from pathlib import Path
 
 
-def transcribe_to_srt(input_path: str | Path, output_dir: str | Path, model_name: str = "large-v3-turbo", language: str = "ar", device: str = "cuda", compute_type: str = "int8_float16") -> tuple[Path, Path]:
+def transcribe_to_srt(
+    input_path: str | Path,
+    output_dir: str | Path,
+    model_name: str = "large-v3-turbo",
+    language: str | None = "auto",
+    device: str = "cuda",
+    compute_type: str = "int8_float16",
+) -> tuple[Path, Path]:
+    """Transcribe in the detected spoken language; keep mixed-language wording unchanged."""
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -27,25 +35,37 @@ def transcribe_to_srt(input_path: str | Path, output_dir: str | Path, model_name
             ) from cpu_exc
         used_device = "cpu"
         used_compute_type = "int8"
-    segments, info = model.transcribe(str(input_path), language=language, word_timestamps=True, vad_filter=True)
+    detected_language = None if language in {None, "", "auto"} else language
+    segments, info = model.transcribe(
+        str(input_path), language=detected_language, word_timestamps=True, vad_filter=True
+    )
     rows = []
     srt_lines = []
-    for index, segment in enumerate(segments, start=1):
+    for segment in segments:
         text = segment.text.strip()
         if not text:
             continue
-        rows.append({"start": segment.start, "end": segment.end, "text": text, "words": [{"start": w.start, "end": w.end, "word": w.word} for w in (segment.words or [])]})
+        rows.append({
+            "start": segment.start,
+            "end": segment.end,
+            "text": text,
+            "words": [
+                {"start": w.start, "end": w.end, "word": w.word}
+                for w in (segment.words or [])
+            ],
+        })
         srt_lines += [str(len(rows)), f"{_timestamp(segment.start)} --> {_timestamp(segment.end)}", text, ""]
     del segments, model
     gc.collect()
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     stem = Path(input_path).stem
-    srt = out / f"{stem}.ar.srt"
+    srt = out / f"{stem}.captions.srt"
     js = out / f"{stem}.transcript.json"
     srt.write_text("\n".join(srt_lines), encoding="utf-8")
     transcript_data = {
-        "language": info.language,
+        "language": getattr(info, "language", None) or "unknown",
+        "language_probability": getattr(info, "language_probability", None),
         "duration": info.duration,
         "device": used_device,
         "compute_type": used_compute_type,
@@ -56,8 +76,80 @@ def transcribe_to_srt(input_path: str | Path, output_dir: str | Path, model_name
     return srt, js
 
 
+def write_clip_srt(transcript: list[dict], start: float, end: float, path: str | Path) -> Path:
+    """Write source-language captions re-timed to one short output."""
+    lines = []
+    number = 0
+    for row in transcript:
+        if not isinstance(row, dict):
+            continue
+        try:
+            row_start, row_end = float(row.get("start", 0)), float(row.get("end", 0))
+        except (TypeError, ValueError):
+            continue
+        text = str(row.get("text", "")).strip()
+        overlap_start, overlap_end = max(start, row_start), min(end, row_end)
+        if not text or overlap_end <= overlap_start:
+            continue
+        number += 1
+        lines.extend([
+            str(number),
+            f"{_timestamp(overlap_start - start)} --> {_timestamp(overlap_end - start)}",
+            text,
+            "",
+        ])
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines), encoding="utf-8")
+    return target
+
+
+def write_kept_srt(transcript: list[dict], keep_ranges: list[tuple[float, float]], path: str | Path) -> Path:
+    """Retiming subtitles to match a silence-trimmed render that concatenates kept ranges."""
+    rows = []
+    offset = 0.0
+    for keep_start, keep_end in keep_ranges:
+        for row in transcript:
+            if not isinstance(row, dict):
+                continue
+            try:
+                row_start, row_end = float(row.get("start", 0)), float(row.get("end", 0))
+            except (TypeError, ValueError):
+                continue
+            text = str(row.get("text", "")).strip()
+            clipped_start, clipped_end = max(row_start, keep_start), min(row_end, keep_end)
+            if text and clipped_end > clipped_start:
+                rows.append((
+                    offset + clipped_start - keep_start,
+                    offset + clipped_end - keep_start,
+                    text,
+                ))
+        offset += max(0.0, keep_end - keep_start)
+    lines = []
+    for index, (start, end, text) in enumerate(sorted(rows), start=1):
+        lines.extend([str(index), f"{_timestamp(start)} --> {_timestamp(end)}", text, ""])
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines), encoding="utf-8")
+    return target
+
+
+def write_overlay_srt(text: str, duration: float, path: str | Path) -> Path:
+    """Create a brief, reviewable top-of-frame keyword card for a promo."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    clean = " ".join(str(text).split())[:100]
+    if clean and duration > 0:
+        end = min(max(0.8, duration), 3.0)
+        content = f"1\n{_timestamp(0)} --> {_timestamp(end)}\n{clean}\n"
+    else:
+        content = ""
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
 def _timestamp(seconds: float) -> str:
-    milliseconds = int(round(seconds * 1000))
+    milliseconds = max(0, int(round(seconds * 1000)))
     hours, milliseconds = divmod(milliseconds, 3_600_000)
     minutes, milliseconds = divmod(milliseconds, 60_000)
     seconds, milliseconds = divmod(milliseconds, 1000)

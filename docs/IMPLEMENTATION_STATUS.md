@@ -7,19 +7,24 @@
 - Silence detection/removal and platform MP4 outputs (YouTube, TikTok, Facebook, Instagram).
 - Local-only Ollama client on loopback, cloud-tag rejection, optional downloads for `deepseek-r1:8b` and `qwen3-vl:4b`, explicit consent, progress, and an estimated free-space check. Model weights are not bundled.
 - Local Ollama vision analysis of sampled frames with safe fallback; remote vision endpoints are rejected.
-- Optional Arabic `faster-whisper` runtime is included in the default Windows packaging build; model weights download separately on first use, CUDA initialization falls back to CPU int8, and inference objects are released before later model stages.
-- Validated advisory Director JSON using local DeepSeek. Valid promo candidates can replace heuristic promo selections; long-form keep/remove ranges remain review-only and are not applied to rendering.
-- Bilingual PySide6 desktop GUI (Arabic/English), background processing worker, stage-milestone progress, output folder selection, tool checks, and overwrite warning.
+- Optional `faster-whisper` speech transcription now auto-detects the spoken language. Captions preserve the spoken wording; transcript segments that contain both Arabic and Latin script are labeled mixed for planning.
+- Director schema v2 identifies content profiles and plans four typed outputs. Hook, Promo and Story use validated, non-overlapping source ranges and render to separate files. Full Original is copied bit-for-bit from the input and is not modified by silence removal, logo or jingle.
+- Category playbooks cover Gaming, Finance, Business, Technology, Education, Entertainment, Sports, Health, Travel and Food. Gaming vertical edits keep the complete gameplay frame over a blurred fill rather than cropping away HUD elements. Finance rules preserve dates/caveats and avoid buy/sell advice; Business rules retain figures and distinguish examples from general claims.
+- Optional logo and opening-audio selection/toggles are available in the bilingual GUI and CLI. They apply to short edits only. Keyword overlays are removed unless their exact wording appears in transcript or scene summaries. The current jingle is user-supplied; generated music is not implemented.
+- Clip-level spoken-language SRT and brief evidence-based overlay SRT are generated for short edits. Captions may still be inaccurate and need review.
+- Bilingual PySide6 GUI, background processing worker, progress, output folder selection, tool checks, and overwrite warning.
 - Windows build script downloads a pinned FFmpeg Essentials archive, verifies SHA-256, stages `ffmpeg.exe` and `ffprobe.exe` beside the application, and then includes them with Inno Setup.
-- `python -m compileall -q app engine tests`, GUI/pipeline/model boundary tests, and `git diff --check` pass in Linux. Current suite: 19 tests (`pytest -q`: 19 passed). Windows packaging and target-GPU model runs are not verified.
+- The Linux validation environment passes compile, config JSON, unit tests and `git diff --check` after changes. Windows packaging, actual target-GPU model runs and a Windows clean-install smoke test are not verified.
 
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.
 2. The bundled Gyan FFmpeg build is GPLv3; retain third-party license notices and corresponding-source/build information before redistribution.
-3. Director ranges are advisory only; transcript-aware long-form decisions, safe EDL application, and advanced effects are not implemented.
-4. Professional RTL caption styling and bundled licensed Arabic fonts are not implemented.
-5. No actual Ollama model has been run in this Linux sandbox or measured on the target RTX 4060 Ti; fallback and actual-model behavior still require Windows/RTX verification.
-6. Quality review/repair loop, phone control, and advanced automatic reframe/thumbnail/intro/outro remain future work.
+3. Long-form keep/remove decisions remain review-only and are not applied to Full Original.
+4. Arabic caption rendering depends on FFmpeg/libass/fonts installed in the target build; professional caption styling and bundled licensed fonts are not yet verified.
+5. No actual Ollama model has been run in this Linux sandbox or measured on the target RTX 4060 Ti; model output and fallback behavior still require Windows/RTX verification.
+6. Gaming framing preserves the complete landscape frame but does not track the player, cursor, faces or action; user review is required for composition.
+7. The app accepts a user-provided opening jingle but does not compose or generate new music. Quality review/repair loops, phone control and advanced automatic effects remain future work.
+8. Topic overlays and keyword plans are editorial suggestions, not a promise of Google/YouTube indexing, ranking, leads or sales. Review wording for accuracy and platform policy.
 
-Do not describe the Beta as a complete autonomous video editor or a Windows-tested release until its Windows build and clean-machine test pass.
+Do not describe the Beta as fully autonomous or as a Windows-tested release until the Windows build and clean-machine test pass.
