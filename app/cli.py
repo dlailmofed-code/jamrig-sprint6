@@ -10,7 +10,7 @@ from engine.pipeline import process_video
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="autocut", description="AutoCut AI Studio")
+    parser = argparse.ArgumentParser(prog="jamrig", description="jamrig — local-first AI video studio")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="Check local tools")
     for command in ("analyze", "process"):
@@ -28,6 +28,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--vision-model", help="Vision model name")
         p.add_argument("--profile", help="Creative profile, e.g. Gaming, Finance, Business")
         p.add_argument("--spoken-language", choices=["auto", "ar", "en", "mixed"], default="auto")
+        p.add_argument(
+            "--caption-language", choices=["source", "ar", "en", "bilingual"], default="source",
+            help="Caption script: source speech, Arabic, English, or source plus the other language",
+        )
+        p.add_argument(
+            "--dub-language", choices=["none", "ar", "en"], default="none",
+            help="Optional local spoken translation using an installed Windows speech voice",
+        )
+        p.add_argument("--translation-model", default="qwen2.5:3b", help="Installed local Ollama translation model")
         p.add_argument("--logo", help="Optional transparent logo image for short edits")
         p.add_argument("--jingle", help="Optional opening-audio file for short edits")
     return parser
@@ -57,6 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         args.vision_base_url, args.vision_model, use_director=args.use_director,
         profile=args.profile, spoken_language=args.spoken_language,
         logo_path=args.logo, jingle_path=args.jingle,
+        caption_language=args.caption_language, dub_language=args.dub_language,
+        translation_model=args.translation_model,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

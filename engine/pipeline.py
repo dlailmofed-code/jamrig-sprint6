@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from engine.director import build_director_plan
+from engine.dubbing import render_dubbed_source, synthesize_segments
 from engine.brain_report import build_brain_report, write_brain_report
 from engine.creative_profiles import detect_profiles
 from engine.library import infer_categories, load_library
@@ -17,6 +18,7 @@ from engine.output_planner import OUTPUT_TYPES, plan_four_outputs
 from engine.render import _keep_ranges, detect_silences, render_platform, render_without_silence
 from engine.understanding import analyze_video_scenes
 from engine.transcribe import transcribe_to_srt, write_clip_srt, write_kept_srt, write_overlay_srt
+from engine.translation import DEFAULT_TRANSLATION_MODEL, prepare_caption_rows, translate_segments, write_transcript_srt
 from engine.vision import VisionAnalyzer
 
 
@@ -81,6 +83,9 @@ def process_video(
     spoken_language: str = "auto",
     logo_path: str | None = None,
     jingle_path: str | None = None,
+    caption_language: str = "source",
+    dub_language: str = "none",
+    translation_model: str = DEFAULT_TRANSLATION_MODEL,
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -89,6 +94,11 @@ def process_video(
     source = Path(input_path).resolve()
     destination = Path(output_dir).resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    if caption_language not in {"source", "ar", "en", "bilingual"}:
+        raise ValueError("caption_language must be source, ar, en, or bilingual")
+    if dub_language not in {"none", "ar", "en"}:
+        raise ValueError("dub_language must be none, ar, or en")
+    transcribe = transcribe or caption_language != "source" or dub_language != "none"
     for label, media_path in (("logo", logo_path), ("jingle", jingle_path)):
         if media_path and not Path(media_path).expanduser().is_file():
             raise FileNotFoundError(f"Configured {label} file does not exist: {media_path}")
@@ -116,16 +126,40 @@ def process_video(
         except RuntimeError as exc:
             warnings.append(str(exc))
     transcript_rows = _load_transcript(transcript)
+    if not transcript_rows and (caption_language != "source" or dub_language != "none"):
+        raise RuntimeError("No speech transcript was produced; translation/dubbing cannot continue.")
+    caption_rows = (
+        prepare_caption_rows(transcript_rows, caption_language, model=translation_model)
+        if transcript_rows else []
+    )
+    if caption_rows:
+        srt = write_transcript_srt(caption_rows, destination / f"{source.stem}.captions.srt")
+    render_source = source
+    dubbed_work_path: Path | None = None
+    if dub_language != "none":
+        report_progress(20, "translation")
+        dub_rows = (
+            caption_rows if caption_language == dub_language and caption_rows
+            else translate_segments(transcript_rows, dub_language, model=translation_model)
+        )
+        report_progress(24, "voice_generation")
+        voice_cache = destination / ".jamrig_voice_cache"
+        voice_segments = synthesize_segments(dub_rows, dub_language, voice_cache)
+        dubbed_work_path = destination / f".{source.stem}.jamrig_dubbed_work.mp4"
+        render_source = render_dubbed_source(
+            source, dubbed_work_path, voice_segments, info.duration_seconds
+        )
+        shutil.rmtree(voice_cache, ignore_errors=True)
     report_progress(30, "silence_detect")
     silences = detect_silences(source)
     clean = destination / f"{source.stem}.clean.mp4"
     report_progress(38, "clean_render")
-    render_without_silence(source, clean, info.duration_seconds, silences)
+    render_without_silence(render_source, clean, info.duration_seconds, silences)
     platform_srt = srt
-    if srt and transcript_rows:
+    if srt and caption_rows:
         retimed_srt = destination / f"{source.stem}.captions.clean.srt"
         platform_srt = write_kept_srt(
-            transcript_rows, _keep_ranges(info.duration_seconds, silences), retimed_srt
+            caption_rows, _keep_ranges(info.duration_seconds, silences), retimed_srt
         )
     dims = {"1080p": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}[resolution.lower()]
     vertical_dims = {"1080p": (1080, 1920), "2k": (1440, 2560), "4k": (2160, 3840)}[resolution.lower()]
@@ -222,13 +256,13 @@ def process_video(
             ]
             report_progress(82 + int(12 * (index - 1) / 3), f"promo:{output_type}")
             captions_path = destination / f"{source.stem}.{output_type}.captions.srt"
-            write_clip_srt(transcript_rows, plan["start"], plan["end"], captions_path)
+            write_clip_srt(caption_rows, plan["start"], plan["end"], captions_path)
             overlay_path = destination / f"{source.stem}.{output_type}.overlay.srt"
             write_overlay_srt(plan.get("overlay_text", ""), plan["end"] - plan["start"], overlay_path)
             target = destination / f"{source.stem}.{output_type}.mp4"
             render_promo(
-                source, target, plan["start"], plan["end"],
-                captions_path=captions_path if transcript_rows else None,
+                render_source, target, plan["start"], plan["end"],
+                captions_path=captions_path if caption_rows else None,
                 overlay_path=overlay_path if plan.get("overlay_text") else None,
                 logo_path=logo_path,
                 jingle_path=jingle_path,
@@ -237,7 +271,7 @@ def process_video(
             outputs[output_type] = str(target)
             expected_dimensions[output_type] = (1080, 1920)
             plan["path"] = str(target)
-            plan["captions_path"] = str(captions_path) if transcript_rows else None
+            plan["captions_path"] = str(captions_path) if caption_rows else None
             plan["branding"] = {"logo_enabled": bool(logo_path), "jingle_enabled": bool(jingle_path)}
             # Keep the older promo_01 alias for existing automation; it references the first real edit.
             if index == 1:
@@ -253,7 +287,7 @@ def process_video(
             report_progress(82 + int(12 * (index - 1) / max(len(promo_plan), 1)), f"promo:{index}")
             target = destination / f"{source.stem}.promo_{index:02d}.mp4"
             render_promo(
-                source, target, promo["start"], promo["end"],
+                render_source, target, promo["start"], promo["end"],
                 logo_path=logo_path, jingle_path=jingle_path,
                 preserve_full_frame=preserve_gameplay_frame,
             )
@@ -313,6 +347,8 @@ def process_video(
     project_key = source.stem
     memory.upsert_project(project_key, str(source), "completed", str(brain_json), {"resolution": resolution, "outputs": outputs})
     memory.record_event(project_key, "production", "completed", "Quality Gate passed" if quality["ok"] else "Quality Gate reported warnings")
+    if dubbed_work_path and dubbed_work_path.exists():
+        dubbed_work_path.unlink()
     report_progress(96, "write_report")
     report = {
         "status": "completed",
@@ -324,6 +360,8 @@ def process_video(
         "transcript": str(transcript) if transcript else None,
         "captions": str(srt) if srt else None,
         "spoken_language": transcript_language,
+        "caption_language": caption_language,
+        "dub_language": dub_language,
         "scene_count": len(scene_analysis or []),
         "promo_plan": promo_plan,
         "four_output_plan": str(output_plan_path),

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent $PSScriptRoot
 Set-Location $Repo
 
-Write-Host 'AutoCut AI Studio Beta — source setup' -ForegroundColor Cyan
+Write-Host 'jamrig Beta — source setup' -ForegroundColor Cyan
 Write-Host 'This script prepares the source/developer environment. For a packaged installer, run installer\build_windows.ps1.' -ForegroundColor Yellow
 
 if (-not (Get-Command py -ErrorAction SilentlyContinue)) {

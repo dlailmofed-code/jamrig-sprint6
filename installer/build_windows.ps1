@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent $PSScriptRoot
 Set-Location $Repo
 
-Write-Host 'AutoCut AI Studio Beta — Windows package builder' -ForegroundColor Cyan
+Write-Host 'jamrig — Windows package builder' -ForegroundColor Cyan
 
 $PythonLauncher = Get-Command py -ErrorAction SilentlyContinue
 if (-not $PythonLauncher) {
@@ -19,22 +19,23 @@ if (-not (Test-Path '.venv\Scripts\python.exe')) {
 $VenvPython = Join-Path $Repo '.venv\Scripts\python.exe'
 & $VenvPython -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw 'Could not update pip.' }
-$InstallSpec = if ($SkipWhisper) { '.' } else { '.[whisper]' }
+$InstallSpec = if ($SkipWhisper) { '.[tts]' } else { '.[whisper,tts]' }
 & $VenvPython -m pip install -e $InstallSpec
 if ($LASTEXITCODE -ne 0) { throw 'Could not install AutoCut and its runtime dependencies.' }
 & $VenvPython -m pip install 'PyInstaller>=6.6,<7'
 if ($LASTEXITCODE -ne 0) { throw 'Could not install PyInstaller.' }
 
-Remove-Item -Recurse -Force 'build\AutoCutAIStudio' -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force 'build\jamrig' -ErrorAction SilentlyContinue
 $PyInstallerArgs = @(
   '--noconfirm', '--clean', '--windowed', '--onedir',
-  '--name', 'AutoCutAIStudio',
+  '--name', 'jamrig',
   '--paths', $Repo,
   '--collect-submodules', 'engine'
 )
 if (-not $SkipWhisper) {
   $PyInstallerArgs += @('--collect-all', 'faster_whisper', '--collect-all', 'ctranslate2', '--collect-all', 'av')
 }
+$PyInstallerArgs += @('--collect-all', 'pyttsx3', '--collect-all', 'comtypes')
 $PyInstallerArgs += 'app\gui.py'
 & $VenvPython -m PyInstaller @PyInstallerArgs
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
@@ -49,7 +50,7 @@ $IsccCandidates = @(
 ) | Where-Object { $_ -and (Test-Path $_) }
 
 if ($IsccCandidates.Count -eq 0) {
-  Write-Warning 'Inno Setup 6 was not found. The portable app is ready at dist\AutoCutAIStudio. Install Inno Setup 6, then run: & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AutoCutAIStudio.iss'
+  Write-Warning 'Inno Setup 6 was not found. The portable app is ready at dist\jamrig. Install Inno Setup 6, then run: & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AutoCutAIStudio.iss'
   exit 0
 }
 

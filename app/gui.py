@@ -32,11 +32,13 @@ from PySide6.QtWidgets import (
 
 from engine.local_models import LOCAL_MODEL_CATALOG, OllamaLocalClient
 from engine.pipeline import process_video
+from engine.translation import DEFAULT_TRANSLATION_MODEL
+from engine.dubbing import available_voice
 
 
 TEXT = {
     "ar": {
-        "window_title": "AutoCut AI Studio — إصدار Beta",
+        "window_title": "jamrig — استوديو تحرير الفيديو",
         "headline": "حوّل الفيديو الخام إلى مخرجات جاهزة للنشر",
         "subtitle": "الاستدلال محلي عبر Ollama على هذا الجهاز. تنزيل النماذج اختياري ويحتاج إنترنت ومساحة تخزين.",
         "language": "English",
@@ -58,7 +60,8 @@ TEXT = {
         "models_error": "تعذر تنزيل/فحص النماذج: {error}",
         "models_role_text": "للتخطيط النصي المحلي",
         "models_role_vision": "لفهم إطارات المشاهد محليًا",
-        "models_specs_note": "على بطاقة 8 GB لا تُشغّل النموذجين معًا؛ تُفرّغ الذاكرة بين المراحل. تنزيل كل نموذج منفصل عن المُثبّت.",
+        "models_role_translation": "للترجمة المحلية إلى العربية والإنجليزية",
+        "models_specs_note": "النماذج اختيارية وتُنزل بعد موافقتك. على بطاقة 8 GB لا تُشغّل نماذج كبيرة معًا؛ تُفرّغ الذاكرة بين المراحل.",
         "models_space_low": "المساحة الحرة التقديرية على قرص تخزين Ollama ({free:.1f} GB) أقل من الحد الاحتياطي المقترح ({required:.1f} GB). تحقق من مساحة القرص قبل المتابعة.",
         "models_space_note": "فحص المساحة تقريبي لمجلد Ollama الافتراضي؛ إذا غيّرت OLLAMA_MODELS فتأكد من مساحة ذلك القرص أيضًا.",
         "models_space_error": "تعذر فحص المساحة الحرة: {error}. تحقق من القرص يدويًا قبل تنزيل النموذج.",
@@ -72,6 +75,19 @@ TEXT = {
         "resolution": "الدقة",
         "extras_group": "خيارات اختيارية",
         "transcribe": "تفريغ الكلام وترجمته على الشاشة بلغة المتحدث (تلقائي: عربي/إنجليزي/مختلط)",
+        "caption_language": "لغة النص الظاهر",
+        "caption_source": "كما نُطق (تلقائي)",
+        "caption_ar": "ترجمة عربية",
+        "caption_en": "ترجمة إنجليزية",
+        "caption_bilingual": "الأصل + الترجمة للغة الأخرى",
+        "dub_language": "الصوت المدبلج",
+        "dub_none": "بدون دبلجة صوتية",
+        "dub_ar": "دبلجة عربية",
+        "dub_en": "دبلجة إنجليزية",
+        "translation_model_missing": "تحتاج الترجمة إلى Ollama ونموذج محلي {model} (نحو {size} GB). افتح إدارة النماذج لتنزيله؟",
+        "translation_ollama_missing": "الترجمة تعمل محليًا وتتطلب تثبيت Ollama وتشغيله. هل تريد فتح إدارة النماذج؟",
+        "voice_missing": "لا يوجد صوت نطق {language} مثبت في Windows. أضف صوت اللغة من إعدادات Windows ثم أعد تشغيل jamrig.",
+        "translation_hint": "اختر لغة النص أو دبلجة الصوت بشكل مستقل. الترجمة محلية عبر Ollama؛ الدبلجة تستخدم أصوات Windows المثبتة.",
         "transcribe_download_confirm": "إذا لم تكن أوزان Whisper مخزنة محليًا فسيتم تنزيلها من الإنترنت عند أول استخدام. التفريغ نفسه يعمل على هذا الجهاز. هل تريد المتابعة؟",
         "scenes": "تحليل المشاهد وإنشاء مقاطع ترويجية قصيرة",
         "director": "إنشاء خطة مخرج محلية استشارية (DeepSeek؛ لا تطبّق قصّات القصة تلقائيًا)",
@@ -113,7 +129,7 @@ TEXT = {
         "overwrite_confirm": "توجد {count} ملفات سابقة بهذا الاسم في مجلد الإخراج. سيستبدلها FFmpeg. هل تريد المتابعة؟",
     },
     "en": {
-        "window_title": "AutoCut AI Studio — Beta",
+        "window_title": "jamrig — AI Video Studio",
         "headline": "Turn raw video into platform-ready exports",
         "subtitle": "Inference runs locally through Ollama on this PC. Model downloads are optional and require Internet and disk space.",
         "language": "العربية",
@@ -135,7 +151,8 @@ TEXT = {
         "models_error": "Could not inspect/download models: {error}",
         "models_role_text": "For local text planning",
         "models_role_vision": "For local scene-frame analysis",
-        "models_specs_note": "On an 8 GB GPU, do not run both models together; memory is released between stages. Each model downloads separately from the installer.",
+        "models_role_translation": "For local Arabic/English translation",
+        "models_specs_note": "Models are optional and download only after confirmation. On an 8 GB GPU, avoid running large models together; memory is released between stages.",
         "models_space_low": "Estimated free space on the Ollama model drive ({free:.1f} GB) is below the suggested buffer ({required:.1f} GB). Check disk space before continuing.",
         "models_space_note": "The space check estimates Ollama's default folder; if OLLAMA_MODELS is customized, check that drive too.",
         "models_space_error": "Could not check free disk space: {error}. Verify storage manually before downloading the model.",
@@ -149,6 +166,19 @@ TEXT = {
         "resolution": "Resolution",
         "extras_group": "Optional features",
         "transcribe": "Transcribe and caption in the detected spoken language (Arabic/English/mixed)",
+        "caption_language": "On-screen caption language",
+        "caption_source": "As spoken (automatic)",
+        "caption_ar": "Arabic translation",
+        "caption_en": "English translation",
+        "caption_bilingual": "Original + translation into the other language",
+        "dub_language": "Translated voice audio",
+        "dub_none": "No voice dubbing",
+        "dub_ar": "Arabic voice-over",
+        "dub_en": "English voice-over",
+        "translation_model_missing": "Translation needs Ollama and the local {model} model (about {size} GB). Open Model Manager to download it?",
+        "translation_ollama_missing": "Local translation requires Ollama to be installed and running. Open Model Manager?",
+        "voice_missing": "No installed Windows {language} speech voice was found. Add a speech voice in Windows Settings, then restart jamrig.",
+        "translation_hint": "Choose on-screen text and translated speech independently. Translation uses local Ollama; dubbing uses installed Windows speech voices.",
         "transcribe_download_confirm": "If Whisper weights are not cached locally, they will download from the Internet on first use. Transcription itself runs on this PC. Continue?",
         "scenes": "Analyze scenes and render short promotional clips",
         "director": "Generate an advisory local Director plan (DeepSeek; story cuts are not auto-applied)",
@@ -219,7 +249,8 @@ class ProcessingWorker(QObject):
     def __init__(self, input_path: str, output_dir: str, platforms: list[str], resolution: str,
                  transcribe: bool, analyze_scenes: bool, shorts_count: int, use_director: bool,
                  vision_url: str, vision_model: str, language: str,
-                 logo_path: str | None = None, jingle_path: str | None = None):
+                 logo_path: str | None = None, jingle_path: str | None = None,
+                 caption_language: str = "source", dub_language: str = "none"):
         super().__init__()
         self.args = (input_path, output_dir, platforms, resolution, transcribe,
                      analyze_scenes, shorts_count, vision_url, vision_model)
@@ -227,6 +258,8 @@ class ProcessingWorker(QObject):
         self.language = language
         self.logo_path = logo_path
         self.jingle_path = jingle_path
+        self.caption_language = caption_language
+        self.dub_language = dub_language
 
     @Slot()
     def run(self) -> None:
@@ -235,6 +268,7 @@ class ProcessingWorker(QObject):
                 "ar": {
                     "probe": "فحص الفيديو وخصائصه…", "manifest": "تجهيز خطة الملفات…",
                     "transcribe": "تفريغ الكلام وإنشاء الترجمة…", "silence_detect": "اكتشاف فترات الصمت…",
+                    "translation": "ترجمة المقاطع محليًا…", "voice_generation": "إنشاء الدبلجة بالصوت المثبت…",
                     "clean_render": "إنشاء النسخة المنقحة…", "scene_analysis": "تحليل المشاهد واختيار المقاطع…",
                     "director_plan": "إنشاء خطة المخرج المحلية…",
                     "write_report": "حفظ تقرير المعالجة…", "complete": "اكتملت جميع المراحل.",
@@ -242,6 +276,7 @@ class ProcessingWorker(QObject):
                 "en": {
                     "probe": "Checking video properties…", "manifest": "Preparing output manifest…",
                     "transcribe": "Transcribing speech and generating captions…", "silence_detect": "Detecting silence…",
+                    "translation": "Translating segments locally…", "voice_generation": "Synthesizing the translated voice…",
                     "clean_render": "Rendering the cleaned video…", "scene_analysis": "Analyzing scenes and selecting clips…",
                     "director_plan": "Creating the local Director plan…",
                     "write_report": "Writing the processing report…", "complete": "All stages completed.",
@@ -261,6 +296,7 @@ class ProcessingWorker(QObject):
             report = process_video(
                 *self.args, progress_callback=report_progress, use_director=self.use_director,
                 logo_path=self.logo_path, jingle_path=self.jingle_path,
+                caption_language=self.caption_language, dub_language=self.dub_language,
             )
             self.succeeded.emit(report)
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
@@ -547,7 +583,7 @@ class MainWindow(QMainWindow):
         input_layout.addRow(self.input_label, self.input_row)
 
         self.output_label = QLabel()
-        self.output_edit = QLineEdit(str(Path.home() / "Videos" / "AutoCutOutput"))
+        self.output_edit = QLineEdit(str(Path.home() / "Videos" / "JamrigOutput"))
         self.output_browse = QPushButton()
         self.output_browse.clicked.connect(self._browse_output)
         self.output_row = self._row(self.output_edit, self.output_browse)
@@ -591,6 +627,28 @@ class MainWindow(QMainWindow):
         self.scenes_check.toggled.connect(self._toggle_scene_options)
         self.use_director_check = QCheckBox()
         extras_layout.addWidget(self.transcribe_check)
+        speech_form = QFormLayout()
+        speech_form.setContentsMargins(0, 0, 0, 0)
+        self.caption_label = QLabel()
+        self.caption_combo = QComboBox()
+        self.caption_combo.addItem("", "source")
+        self.caption_combo.addItem("", "ar")
+        self.caption_combo.addItem("", "en")
+        self.caption_combo.addItem("", "bilingual")
+        self.dub_label = QLabel()
+        self.dub_combo = QComboBox()
+        self.dub_combo.addItem("", "none")
+        self.dub_combo.addItem("", "ar")
+        self.dub_combo.addItem("", "en")
+        self.caption_combo.currentIndexChanged.connect(self._speech_options_changed)
+        self.dub_combo.currentIndexChanged.connect(self._speech_options_changed)
+        speech_form.addRow(self.caption_label, self.caption_combo)
+        speech_form.addRow(self.dub_label, self.dub_combo)
+        extras_layout.addLayout(speech_form)
+        self.translation_hint = QLabel()
+        self.translation_hint.setObjectName("hint")
+        self.translation_hint.setWordWrap(True)
+        extras_layout.addWidget(self.translation_hint)
         extras_layout.addWidget(self.scenes_check)
         extras_layout.addWidget(self.use_director_check)
         self.director_hint = QLabel()
@@ -728,6 +786,13 @@ class MainWindow(QMainWindow):
         self.platform_label.setText(text["platforms"])
         self.resolution_label.setText(text["resolution"])
         self.transcribe_check.setText(text["transcribe"])
+        self.caption_label.setText(text["caption_language"])
+        for index, key in enumerate(("caption_source", "caption_ar", "caption_en", "caption_bilingual")):
+            self.caption_combo.setItemText(index, text[key])
+        self.dub_label.setText(text["dub_language"])
+        for index, key in enumerate(("dub_none", "dub_ar", "dub_en")):
+            self.dub_combo.setItemText(index, text[key])
+        self.translation_hint.setText(text["translation_hint"])
         self.scenes_check.setText(text["scenes"])
         self.use_director_check.setText(text["director"])
         self.director_hint.setText(text["director_hint"])
@@ -756,6 +821,12 @@ class MainWindow(QMainWindow):
         self.jingle_edit.setText(self.settings_store.value("jingle_path", ""))
         self.logo_check.setChecked(self.settings_store.value("logo_enabled", False, type=bool))
         self.jingle_check.setChecked(self.settings_store.value("jingle_enabled", False, type=bool))
+        caption_language = self.settings_store.value("caption_language", "source")
+        caption_index = self.caption_combo.findData(caption_language)
+        self.caption_combo.setCurrentIndex(max(0, caption_index))
+        dub_language = self.settings_store.value("dub_language", "none")
+        dub_index = self.dub_combo.findData(dub_language)
+        self.dub_combo.setCurrentIndex(max(0, dub_index))
         resolution = self.settings_store.value("resolution", "1080p")
         index = self.resolution_combo.findText(resolution, Qt.MatchFlag.MatchFixedString)
         if index >= 0:
@@ -768,7 +839,14 @@ class MainWindow(QMainWindow):
         self.settings_store.setValue("jingle_path", self.jingle_edit.text().strip())
         self.settings_store.setValue("logo_enabled", self.logo_check.isChecked())
         self.settings_store.setValue("jingle_enabled", self.jingle_check.isChecked())
+        self.settings_store.setValue("caption_language", self.caption_combo.currentData())
+        self.settings_store.setValue("dub_language", self.dub_combo.currentData())
         self.settings_store.setValue("resolution", self.resolution_combo.currentText())
+
+    def _speech_options_changed(self, *_args) -> None:
+        needs_transcript = self.caption_combo.currentData() != "source" or self.dub_combo.currentData() != "none"
+        if needs_transcript:
+            self.transcribe_check.setChecked(True)
 
     def _set_status(self, message: str) -> None:
         self.status_label.setText(message)
@@ -824,6 +902,45 @@ class MainWindow(QMainWindow):
     def _selected_platforms(self) -> list[str]:
         return [key for key, checkbox in self.platform_checks.items() if checkbox.isChecked()]
 
+    def _ensure_translation_model(self, text: dict) -> bool:
+        client = OllamaLocalClient()
+        try:
+            installed = client.list_models()
+        except RuntimeError:
+            answer = QMessageBox.question(
+                self, text["run"], text["translation_ollama_missing"],
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+            self._open_model_manager()
+            try:
+                installed = client.list_models()
+            except RuntimeError:
+                return False
+        model_names = {str(item.get("name", item.get("model", ""))).casefold() for item in installed}
+        if DEFAULT_TRANSLATION_MODEL.casefold() in model_names:
+            return True
+        spec = next(item for item in LOCAL_MODEL_CATALOG if item.name == DEFAULT_TRANSLATION_MODEL)
+        answer = QMessageBox.question(
+            self, text["run"], text["translation_model_missing"].format(
+                model=DEFAULT_TRANSLATION_MODEL, size=f"{spec.approximate_download_gb:.1f}"
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self._open_model_manager()
+        try:
+            installed = client.list_models()
+        except RuntimeError:
+            return False
+        return DEFAULT_TRANSLATION_MODEL.casefold() in {
+            str(item.get("name", item.get("model", ""))).casefold() for item in installed
+        }
+
     def _check_tools(self) -> None:
         missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
         text = TEXT[self.language]
@@ -836,6 +953,10 @@ class MainWindow(QMainWindow):
 
     def _start_processing(self) -> None:
         text = TEXT[self.language]
+        caption_language = self.caption_combo.currentData()
+        dub_language = self.dub_combo.currentData()
+        if caption_language != "source" or dub_language != "none":
+            self.transcribe_check.setChecked(True)
         source = Path(self.input_edit.text().strip()).expanduser()
         output = Path(self.output_edit.text().strip()).expanduser()
         if not source.is_file():
@@ -847,6 +968,16 @@ class MainWindow(QMainWindow):
         platforms = self._selected_platforms()
         if not platforms:
             QMessageBox.warning(self, text["run"], text["platform_missing"])
+            return
+        if (caption_language != "source" or dub_language != "none") and not self._ensure_translation_model(text):
+            return
+        if dub_language != "none" and not available_voice(dub_language):
+            language_name = (
+                ("العربية" if dub_language == "ar" else "الإنجليزية")
+                if self.language == "ar" else
+                ("Arabic" if dub_language == "ar" else "English")
+            )
+            QMessageBox.warning(self, text["run"], text["voice_missing"].format(language=language_name))
             return
         missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
         if missing:
@@ -921,6 +1052,7 @@ class MainWindow(QMainWindow):
             self.vision_model_edit.text().strip(), self.language,
             self.logo_edit.text().strip() if self.logo_check.isChecked() else None,
             self.jingle_edit.text().strip() if self.jingle_check.isChecked() else None,
+            caption_language, dub_language,
         )
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.run)
@@ -1002,8 +1134,8 @@ class MainWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("AutoCut AI Studio")
-    app.setOrganizationName("AutoCut AI")
+    app.setApplicationName("jamrig")
+    app.setOrganizationName("jamrig")
     app.setFont(QFont("Segoe UI", 10))
     window = MainWindow()
     window.show()

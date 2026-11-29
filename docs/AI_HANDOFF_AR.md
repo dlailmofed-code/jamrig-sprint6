@@ -1,15 +1,16 @@
-# وثيقة تسليم مشروع AutoCut AI Studio إلى ذكاء اصطناعي آخر
+# وثيقة تسليم مشروع jamrig إلى ذكاء اصطناعي آخر
 
 **تاريخ الوثيقة:** 29 نوفمبر 2026  
-**المستودع الذي يجب متابعة العمل عليه:** https://github.com/dlailmofed-code/autocut-ai-studio  
-**الفرع الأساسي:** `main`  
-**آخر commit موثق:** `570b8e3 feat: integrate scene understanding and promo renders`
+**المستودع الذي يجب متابعة العمل عليه:** https://github.com/jamspound/jamrig
+
+**فرع العمل الحالي:** `autocut-ai-studio`
+**ملاحظة:** بقية هذه الوثيقة سجل تاريخي؛ راجع README والوثائق الأحدث قبل تنفيذ الخطوات.
 
 ---
 
 ## 1. هدف المشروع النهائي
 
-AutoCut AI Studio هو تطبيق Windows محلي، عربي/إنجليزي، يعمل كمخرج فيديو تلقائي وليس كمحرر Timeline يدوي. يختار المستخدم فيديو خامًا ومجلد إخراج، ثم يتولى التطبيق تلقائيًا:
+jamrig هو تطبيق Windows محلي، عربي/إنجليزي، يعمل كمخرج فيديو تلقائي وليس كمحرر Timeline يدوي. يختار المستخدم فيديو خامًا ومجلد إخراج، ثم يتولى التطبيق تلقائيًا:
 
 1. فهم الصوت والصورة والمشاهد والسياق العام للفيديو.
 2. حذف السكوت والتكرار والحشو والمقاطع غير المهمة.
@@ -151,7 +152,7 @@ python -m app.cli doctor
 ```powershell
 python -m app.cli process `
   --input "C:\Videos\raw.mp4" `
-  --output-dir "C:\Videos\AutoCutOutput" `
+  --output-dir "C:\Videos\JamrigOutput" `
   --platform youtube `
   --resolution 1080p
 ```
@@ -161,7 +162,7 @@ python -m app.cli process `
 ```powershell
 python -m app.cli process `
   --input "C:\Videos\raw.mp4" `
-  --output-dir "C:\Videos\AutoCutOutput" `
+  --output-dir "C:\Videos\JamrigOutput" `
   --analyze-scenes `
   --shorts-count 3
 ```
@@ -171,7 +172,7 @@ python -m app.cli process `
 ```powershell
 python -m app.cli process `
   --input "C:\Videos\raw.mp4" `
-  --output-dir "C:\Videos\AutoCutOutput" `
+  --output-dir "C:\Videos\JamrigOutput" `
   --analyze-scenes `
   --shorts-count 3 `
   --vision-base-url "http://127.0.0.1:11434" `
@@ -358,7 +359,6 @@ python -m app.cli process `
 
 ## 8. رابط المشروع
 
-**GitHub:** https://github.com/dlailmofed-code/autocut-ai-studio
+**GitHub:** https://github.com/jamspound/jamrig
 
-**آخر commit معروف:** `570b8e3`  
-**الوضع الحالي:** Beta محلية بواجهة وCLI وخط معالجة وطبقة نماذج محلية؛ اجتازت 19 اختبارًا آليًا في Linux. المثبّت والنماذج على Windows/RTX لم تُختبر، وليست هذه النسخة المحرر الاحترافي النهائي.
+**الوضع الحالي:** نسخة Beta محلية بواجهة وCLI وخط معالجة وطبقة نماذج محلية. هذه الوثيقة أقدم من الإصدار الحالي؛ راجع README و`installer/README_WINDOWS.md` لمعرفة حالة الاختبارات والتثبيت.

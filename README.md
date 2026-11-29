@@ -1,12 +1,12 @@
-# AutoCut AI Studio
+# jamrig
 
-AutoCut AI Studio is a local-first video-processing project for Windows. The bilingual desktop app and CLI support local Ollama planning, optional faster-whisper transcription with automatic speech-language detection, scene analysis, three separately planned short edits, a bit-for-bit full-source copy, optional branding, silence detection, and platform-oriented exports.
+jamrig is a local-first Arabic/English video studio for Windows. The bilingual desktop app and CLI support automatic speech transcription, locally translated Arabic or English captions, bilingual captions, optional spoken translation using Windows speech voices, local Ollama planning, scene analysis, three separately planned short edits, an unchanged full-source copy, optional branding, silence detection, and platform-oriented exports.
 
-> **Beta scope:** the Director now renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only and do not alter the full source. The gaming vertical format preserves the full gameplay frame over a blurred background, but does not yet track players or reframe around faces. Review captions and all AI suggestions before publishing. Model inference remains local through loopback Ollama; Windows packaging and clean-install behavior are not verified from this Linux development environment.
+> **Beta scope:** Director renders separate Hook, Promo and Story clips and preserves Full Original unchanged. Long-form keep/remove suggestions remain review-only. Translation uses the optional local `qwen2.5:3b` Ollama model; dubbing uses an installed Windows SAPI voice. Review captions and audio before publishing. The setup executable is built on a Windows runner; unsigned SmartScreen warnings may occur.
 
 ## Beta desktop app
 
-Choose a video, output folder, platforms and resolution. Enable transcription to caption the actual spoken language (Arabic, English or mixed) without translating the speaker. Enable scene analysis for visual context, then enable Director to create and render three independent edits. Scene analysis requires the local `qwen3-vl:4b` model; text planning requires `deepseek-r1:8b`. Model weights are downloaded only when selected in Model Manager.
+Choose a video, output folder, platforms and resolution. Select the on-screen text independently: original speech, Arabic translation, English translation or source plus translation. You may also select Arabic or English voice dubbing, or leave it disabled. Translation uses the local `qwen2.5:3b` model after confirmation; dubbing uses the matching speech voice installed in Windows. Enable scene analysis for visual context, then enable Director to create and render three independent edits.
 
 The optional logo and opening-jingle checkboxes let you select or disable each asset. They apply to short edits only. The jingle is a user-supplied audio file; the app does not generate new music yet. The full-original file remains unchanged. Keyword overlays are restricted to terms found in the transcript or scene evidence; the app does not promise search ranking or insert unrelated terms.
 
@@ -21,16 +21,16 @@ The three short edits use different, non-overlapping source intervals. Their tar
 
 ### Windows packaging
 
-See [installer/README_WINDOWS.md](installer/README_WINDOWS.md). The default build runs on Windows 10/11 x64 with Python 3.11, PyInstaller and Inno Setup 6. It includes the `faster-whisper` runtime, downloads a pinned FFmpeg Essentials archive, verifies its SHA-256, and includes `ffmpeg.exe` and `ffprobe.exe` in the installer. Whisper and Ollama model weights remain separate local downloads; Ollama itself is installed separately. This selected FFmpeg binary build is GPLv3; read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistribution. Run `installer/build_windows.ps1` on Windows to produce an installer; this project has not built or tested the Windows package in its Linux development environment.
+See [installer/README_WINDOWS.md](installer/README_WINDOWS.md). The setup bundles the app, faster-whisper runtime and FFmpeg. It offers to install Ollama from its official host; models and Whisper weights remain separate downloads requiring confirmation. The downloadable Windows setup and SHA-256 file are published on [GitHub Releases](https://github.com/jamspound/jamrig/releases). Read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistribution.
 
 ### Run from source
 
-Requirements: Python 3.11+, FFmpeg and FFprobe on `PATH`. Install the optional local Whisper runtime with the package extra:
+Requirements: Python 3.11+ and FFmpeg/FFprobe on `PATH`. Install Whisper and Windows TTS extras for transcription and dubbing:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[whisper]"
+python -m pip install -e ".[whisper,tts]"
 python -m app.gui
 ```
 
@@ -40,23 +40,24 @@ To run the CLI:
 
 ```powershell
 python -m app.cli doctor
-python -m app.cli analyze --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\AutoCutOutput"
-python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\AutoCutOutput" --platform youtube --resolution 1080p
+python -m app.cli analyze --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\JamrigOutput"
+python -m app.cli process --input "C:\Videos\raw.mp4" --output-dir "C:\Videos\JamrigOutput" --platform youtube --resolution 1080p
 ```
 
-To enable automatic speech-language captions, scene understanding and the four-output Director, install `faster-whisper`, install `deepseek-r1:8b`, and run:
+To enable Arabic/English translation and voice dubbing, install and run Ollama, then download `qwen2.5:3b` from Model Manager. To create English text and Arabic dubbed audio, run:
 
 ```powershell
 python -m app.cli process `
   --input "C:\Videos\gameplay.mp4" `
-  --output-dir "C:\Videos\AutoCutOutput" `
+  --output-dir "C:\Videos\JamrigOutput" `
   --platform youtube --transcribe --analyze-scenes --use-director `
+  --caption-language en --dub-language ar `
   --profile Gaming --logo "C:\Brand\logo.png" --jingle "C:\Brand\intro.wav"
 ```
 
 Remove `--logo` or `--jingle` to disable the respective asset. In the GUI, use their independent checkboxes and file buttons. Set `--profile Finance` or `--profile Business` for those categories; automatic detection also covers Technology, Education, Entertainment, Sports, Health, Travel and Food. Finance edits preserve risk/date context and do not turn commentary into buy/sell advice. Business edits retain figures and avoid turning one example into a general promise.
 
-Whisper detects the dominant spoken language automatically. When transcript segments contain both Arabic and Latin-script speech, the report marks them as mixed, and captions keep the speaker's words as spoken. Automatic transcription can misrecognize accents, overlapping speech and game audio; review it before publication. YouTube recommends accurate, concise titles and relevant descriptions and warns against misleading metadata and repetitive automated content. Relevant wording may help discoverability, but Google/YouTube indexing and ranking are not guaranteed.
+Whisper detects the dominant spoken language automatically. Translation and dubbing do not alter Full Original. Windows speech voices depend on the language packs installed on the PC. Automatic transcription and translation can misrecognize accents, overlapping speech, names and game audio; review them before publication. YouTube recommends accurate, concise titles and relevant descriptions and warns against misleading metadata and repetitive automated content. Relevant wording may help discoverability, but Google/YouTube indexing and ranking are not guaranteed.
 
 ## Tests
 

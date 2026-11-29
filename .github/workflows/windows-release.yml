@@ -25,16 +25,29 @@ jobs:
         run: choco install innosetup --yes --no-progress
       - name: Build installer
         shell: pwsh
-        run: .\installer\build_windows.ps1
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $env:JAMRIG_VERSION = '${{ github.ref_name }}'.TrimStart('v')
+          } else {
+            $env:JAMRIG_VERSION = '0.5.0-beta1'
+          }
+          .\installer\build_windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'jamrig installer build failed.' }
+          $hash = (Get-FileHash 'dist/installer/jamrig-setup-x64.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  jamrig-setup-x64.exe" | Set-Content 'dist/installer/jamrig-setup-x64.exe.sha256' -Encoding ascii
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JAMRIG-AI-Windows-x64
-          path: dist/installer/JAMRIG-AI-Setup.exe
+          name: jamrig-windows-x64
+          path: |
+            dist/installer/jamrig-setup-x64.exe
+            dist/installer/jamrig-setup-x64.exe.sha256
           if-no-files-found: error
       - name: Create GitHub Release asset
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/installer/JAMRIG-AI-Setup.exe
+          files: |
+            dist/installer/jamrig-setup-x64.exe
+            dist/installer/jamrig-setup-x64.exe.sha256

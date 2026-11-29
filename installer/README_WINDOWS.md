@@ -1,47 +1,55 @@
-# AutoCut AI Studio Beta — Windows packaging
+# jamrig — حزمة Windows
 
-## What the installer contains
+## ما الذي يثبته ملف الإعداد؟
 
-The Windows build script downloads a pinned FFmpeg Essentials archive, verifies its SHA-256, extracts `ffmpeg.exe` and `ffprobe.exe` into `dist\AutoCutAIStudio\ffmpeg\bin`, and then Inno Setup copies that folder into the final installer. After installation, the app automatically adds the adjacent `ffmpeg\bin` directory to its process `PATH`; users do not need to install FFmpeg separately.
+ملف `jamrig-setup-x64.exe` يثبت التطبيق بواجهة رسومية، وبيئة التشغيل المضمّنة، وFFmpeg/FFprobe اللذين يحتاجهما الرندر. لا يحتاج المستخدم إلى تثبيت Python أو FFmpeg يدويًا. يتضمن البناء الافتراضي faster-whisper للتفريغ وpyttsx3 لربط أصوات Windows المحلية.
 
-The pinned archive is [FFmpeg 9.0.2 Essentials for Windows](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip). If automatic download is blocked, save it as:
+يحتوي معالج التثبيت على اختيار مستقل لتنزيل وتثبيت [Ollama من صفحة التنزيل الرسمية](https://ollama.com/download/windows). يظهر خيار التثبيت للمستخدم قبل بدء الإعداد ويمكن إلغاء تحديده. إذا وافق المستخدم، ينزّل المثبّت البرنامج الرسمي، ويتحقق من توقيعه الرقمي، ثم يشغّله كتثبيت للمستخدم. عند فشل التنزيل أو التوقيع يعرض تحذيرًا ويكمل تثبيت jamrig؛ يمكن تثبيت Ollama لاحقًا. راجع [متطلبات Ollama الرسمية لـ Windows](https://docs.ollama.com/windows)؛ يحتاج Ollama إلى Windows 10 22H2 أو أحدث ومساحة إضافية للنماذج.
 
-```text
-build\third_party\ffmpeg\ffmpeg-9.0.2-essentials_build.zip
-```
+أوزان الذكاء الاصطناعي ليست جزءًا من ملف الإعداد لأنها كبيرة وتتغير حسب الاستخدام. عند اختيار ترجمة النص أو الدبلجة، يطلب التطبيق موافقة المستخدم لتنزيل نموذج الترجمة المحلي `qwen2.5:3b` (الحجم التقريبي 1.9 GB). ويطلب موافقة منفصلة قبل تنزيل أوزان Whisper لأول تفريغ. نماذج DeepSeek وQwen للرؤية اختيارية وتُنزل من إدارة النماذج. لا تُرسل الفيديوهات أو التفريغات إلى خدمة سحابية عبر هذه الميزات؛ استدلال Ollama يجري محليًا على الجهاز.
 
-Then rerun the build. The script checks the archive against the published SHA-256 and rejects any mismatch. The archive is a build input; it is not included in the source ZIP delivered to developers.
+## الدبلجة وأصوات Windows
 
-## Requirements on the build and target PCs
+يترجم التطبيق المقاطع صوتيًا محليًا ثم يستخدم صوت SAPI المثبت في Windows للغة المختارة. اختر العربية أو الإنجليزية في إعدادات الكلام؛ إذا لم يجد التطبيق صوتًا مناسبًا، أضف حزمة/صوت الكلام من إعدادات Windows ثم أعد تشغيل jamrig. تختلف الأصوات المتاحة وجودتها حسب إصدار Windows وحزم اللغة المثبتة. ملف Full Original يبقى نسخة مطابقة من المصدر؛ الدبلجة تُطبّق على نسخ المنصات والمقاطع القصيرة.
 
-- Build on Windows 10/11 x64 with Python 3.11 x64 and Inno Setup 6.
-- The installed app includes FFmpeg and FFprobe. The app is still local-first; the video processing pipeline runs on the user's PC.
-- The default Windows build includes the `faster-whisper` runtime. Whisper model weights are not bundled; the app asks before first-use transcription may download weights. If CUDA cannot initialize, the adapter tries CPU int8 and records the fallback in transcript metadata.
-- Ollama is a separate install from [ollama.com/download/windows](https://ollama.com/download/windows). Start its local service on `127.0.0.1:11434`; the app's Ollama client and visual analyzer reject non-loopback endpoints and explicit cloud model tags.
-- The app offers optional, individually confirmed model downloads: `deepseek-r1:8b` (~5.2 GB) for local text planning and `qwen3-vl:4b` (~3.3 GB) for local frame analysis. Sizes are approximate and can change. Weights are not part of the installer; first download needs Internet and disk space. Inference then runs locally. On an 8 GB GPU, use stages sequentially rather than loading both models together.
-- The DeepSeek Director output is currently an advisory `director_plan.json`; it can supply promo candidates, but story keep/remove ranges are not yet applied to the long-form render.
+يمكن اختيار النص الظاهر بشكل مستقل: كما نُطق، عربي، إنجليزي، أو الأصل مع الترجمة للغة الأخرى. خيار الدبلجة مستقل ويمكن تعطيله. الترجمة الآلية قد تخطئ في المصطلحات أو الأسماء أو الكلام المتداخل؛ راجع ملفات الترجمة والصوت قبل النشر.
 
-## Build a Windows installer
+## متطلبات التشغيل
 
-Run these commands in PowerShell from a clean checkout on Windows:
+- Windows 10 22H2 أو Windows 11، إصدار 64-bit.
+- 4 GB مساحة على الأقل لملفات Ollama إذا وافق المستخدم على تثبيته. أوزان النماذج تحتاج مساحة إضافية؛ قد تصل عدة GB لكل نموذج.
+- اتصال بالإنترنت لتنزيل Ollama أو أوزان Whisper أو النماذج عند طلبها. بعد تنزيل النماذج، يعمل الاستدلال محليًا.
+- توفر صوتي Windows بالعربية أو الإنجليزية لاستخدام الدبلجة. هذا المورد تابع لنظام التشغيل ولا يُعاد توزيعه داخل التطبيق.
+- يمكن لـ Whisper الرجوع إلى CPU إذا لم تتوفر CUDA؛ المعالجة حينها أبطأ.
+
+## بناء المثبّت من المصدر
+
+على Windows 10/11 x64، ثبّت Python 3.11 x64 وInno Setup 6 ثم شغّل PowerShell من جذر المستودع:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
+$env:JAMRIG_VERSION = "0.5.0-beta1"
 .\installer\build_windows.ps1
 ```
 
-The default script installs the app plus `faster-whisper`, builds the GUI with PyInstaller, downloads and verifies the pinned FFmpeg archive, stages the two required executables beside the app, then runs Inno Setup. To omit the transcription runtime and produce a lighter build, run `./installer/build_windows.ps1 -SkipWhisper` from PowerShell. The output is:
+ينشئ السكربت مجلد `dist\jamrig`، وينزّل FFmpeg Essentials مثبتًا ببصمة SHA-256، ثم ينتج:
 
 ```text
-dist\installer\AutoCut-AI-Studio-Beta-Setup-x64.exe
+dist\installer\jamrig-setup-x64.exe
 ```
 
-If Inno Setup is absent, the script still produces the portable app folder at `dist\AutoCutAIStudio`, but no installer EXE.
+إذا لم يوجد Inno Setup 6، يظل المجلد المحمول متاحًا في `dist\jamrig` دون ملف إعداد.
 
-## License and redistribution warning
+## التنزيل والتحقق
 
-The selected Gyan Windows builds page reports its static builds are GPLv3. The Essentials archive includes `libx264`, which this application's renderer uses. The installer therefore bundles third-party GPL software and its license obligations are separate from the project's MIT license. The bundle records its version, source reference and SHA-256 in `ffmpeg\BUNDLE-INFO.txt`; preserve the upstream license notices and corresponding-source/build information before distributing the installer. Review the exact release terms with counsel for commercial or public distribution. See [FFmpeg's legal page](https://www.ffmpeg.org/legal.html) and [Gyan's build page](https://www.gyan.dev/ffmpeg/builds/).
+ستكون صفحة الإصدار في GitHub هي مصدر التنزيل. يتضمن كل إصدار ملف `jamrig-setup-x64.exe` وملف بصمة `jamrig-setup-x64.exe.sha256`. بعد التنزيل، يمكن التحقق من البصمة في PowerShell:
 
-## Testing expectations
+```powershell
+Get-FileHash .\jamrig-setup-x64.exe -Algorithm SHA256
+```
 
-After building, install on a clean Windows 10/11 x64 machine. Open the app and run **Check tools**; it should find the bundled binaries without a system FFmpeg installation. Then process a short video with audio, check that the MP4 plays, and confirm the input file remains unchanged. The current development environment is Linux, so this project does not claim that the Windows installer has been built or tested here.
+قارن الناتج بالقيمة الموجودة في ملف `.sha256`. إذا عرض Windows تحذير SmartScreen، فالملف غير موقّع بشهادة ناشر تجارية في الوقت الحالي؛ تحقق من رابط الإصدار وبصمة SHA-256 قبل التشغيل.
+
+## التراخيص
+
+يحزم التطبيق FFmpeg/FFprobe المبنيين بتراخيص منفصلة عن ترخيص المشروع، وتُحفظ إشعارات المصدر ومعلومات البصمة داخل المجلد المثبت. يُنزّل Ollama من مصدره الرسمي فقط وبموافقة المستخدم، ولا يُضمّن داخل مثبت jamrig. راجع `THIRD_PARTY_NOTICES.md` وشروط كل مكوّن ونموذج قبل إعادة التوزيع التجاري.

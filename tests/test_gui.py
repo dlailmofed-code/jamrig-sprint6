@@ -43,3 +43,30 @@ def test_gui_starts_in_arabic_and_switches_language():
         settings.remove("language")
     else:
         settings.setValue("language", old_language)
+
+
+def test_gui_exposes_caption_and_dubbing_language_choices():
+    settings = QSettings("AutoCutAI", "AutoCutAIStudio")
+    old_caption = settings.value("caption_language")
+    old_dub = settings.value("dub_language")
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    assert [window.caption_combo.itemData(i) for i in range(window.caption_combo.count())] == [
+        "source", "ar", "en", "bilingual"
+    ]
+    assert [window.dub_combo.itemData(i) for i in range(window.dub_combo.count())] == [
+        "none", "ar", "en"
+    ]
+    window.caption_combo.setCurrentIndex(1)
+    assert window.transcribe_check.isChecked()
+    assert window.caption_combo.currentText() == "ترجمة عربية"
+    window.close()
+    app.processEvents()
+    if old_caption is None:
+        settings.remove("caption_language")
+    else:
+        settings.setValue("caption_language", old_caption)
+    if old_dub is None:
+        settings.remove("dub_language")
+    else:
+        settings.setValue("dub_language", old_dub)

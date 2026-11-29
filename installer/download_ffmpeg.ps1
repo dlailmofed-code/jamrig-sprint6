@@ -11,7 +11,7 @@ $SourceCommit = 'https://github.com/FFmpeg/FFmpeg/commit/946fcce07b'
 $VendorDir = Join-Path $Repo 'build\third_party\ffmpeg'
 $Archive = Join-Path $VendorDir 'ffmpeg-9.0.2-essentials_build.zip'
 $ExtractDir = Join-Path $VendorDir 'extracted'
-$AppDir = Join-Path $Repo 'dist\AutoCutAIStudio'
+$AppDir = Join-Path $Repo 'dist\jamrig'
 $BundleBin = Join-Path $AppDir 'ffmpeg\bin'
 $BundleLicenses = Join-Path $AppDir 'ffmpeg\licenses'
 New-Item -ItemType Directory -Force -Path $VendorDir | Out-Null

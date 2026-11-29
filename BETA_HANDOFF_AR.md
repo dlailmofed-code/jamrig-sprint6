@@ -1,4 +1,4 @@
-# تسليم AutoCut AI Studio — نسخة Beta عملية
+# تسليم jamrig — نسخة Beta عملية
 
 > تحديث: راجع `docs/DIRECTOR_OUTPUTS_AR.md` للتعليمات الحالية. أصبحت هناك ثلاث قصات قصيرة مستقلة من Director ونسخة Full Original مطابقة للمصدر، مع تفريغ تلقائي اللغة وشعار/نغمة اختيارية للمقاطع القصيرة.
 
@@ -23,7 +23,7 @@
 .\installer\build_windows.ps1
 ```
 
-ينزّل السكربت FFmpeg تلقائيًا إلى `build\third_party\ffmpeg` ويتحقق من بصمته؛ ثم يضمّ الأداتين إلى التطبيق ويُنشئ `dist\installer\AutoCut-AI-Studio-Beta-Setup-x64.exe`. إذا لم يتوفر الإنترنت وقت البناء، يمكن تنزيل [الأرشيف المثبت](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip) يدويًا ووضعه في المسار المذكور، ثم إعادة البناء.
+ينزّل السكربت FFmpeg تلقائيًا إلى `build\third_party\ffmpeg` ويتحقق من بصمته؛ ثم يضمّ الأداتين إلى التطبيق ويُنشئ `dist\installer\jamrig-setup-x64.exe`. إذا لم يتوفر الإنترنت وقت البناء، يمكن تنزيل [الأرشيف المثبت](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip) يدويًا ووضعه في المسار المذكور، ثم إعادة البناء.
 
 ## ما الذي يعمل محليًا وما لا يزال ناقصًا
 

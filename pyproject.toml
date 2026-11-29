@@ -3,18 +3,21 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "autocut-ai-studio"
-version = "0.1.0"
-description = "Local-first AI video production bootstrap"
+name = "jamrig"
+version = "0.5.0"
+description = "Local-first Arabic and English AI video production studio"
 requires-python = ">=3.11"
 dependencies = ["pydantic>=2.7,<3", "PySide6>=6.7,<7"]
 
 [project.optional-dependencies]
 whisper = ["faster-whisper>=1.1,<2"]
+tts = ["pyttsx3>=2.90,<3"]
 
 [project.scripts]
 autocut = "app.cli:main"
 autocut-gui = "app.gui:main"
+jamrig = "app.cli:main"
+jamrig-gui = "app.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["app*", "engine*"]

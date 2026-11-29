@@ -35,6 +35,13 @@ LOCAL_MODEL_CATALOG = (
         approximate_download_gb=3.3,
         notes="Analyze a small batch of sampled frames; do not load alongside another large model on an 8 GB GPU.",
     ),
+    LocalModelSpec(
+        role="translation",
+        name="qwen2.5:3b",
+        display_name="Qwen 2.5 3B (local Arabic/English translation)",
+        approximate_download_gb=1.9,
+        notes="Optional local translation for captions and voice dubbing; model weights download only after confirmation.",
+    ),
 )
 
 

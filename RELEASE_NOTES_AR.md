@@ -1,4 +1,4 @@
-# AutoCut AI Studio — إصدار Beta محسن
+# jamrig — إصدار Beta محسن
 
 ## ما تم تنفيذه في هذا الإصدار
 
