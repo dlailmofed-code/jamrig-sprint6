@@ -29,12 +29,12 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AutoCut-AI-Studio-Windows-x64
-          path: dist/installer/AutoCut-AI-Studio-Beta-Setup-x64.exe
+          name: JAMRIG-AI-Windows-x64
+          path: dist/installer/JAMRIG-AI-Setup.exe
           if-no-files-found: error
       - name: Create GitHub Release asset
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/installer/AutoCut-AI-Studio-Beta-Setup-x64.exe
+          files: dist/installer/JAMRIG-AI-Setup.exe

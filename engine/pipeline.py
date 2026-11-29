@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Callable
 
 from engine.director import build_director_plan
+from engine.brain_report import build_brain_report, write_brain_report
+from engine.library import infer_categories, load_library
 from engine.media import probe_media, write_manifest
+from engine.project_memory import ProjectMemory
 from engine.promo_render import render_promo
 from engine.quality import check_outputs
 from engine.render import detect_silences, render_platform, render_without_silence
@@ -139,6 +142,25 @@ def process_video(
     quality = check_outputs(outputs, expected_dimensions)
     if not quality["ok"]:
         warnings.append("quality_gate_failed: one or more output files did not pass media validation")
+    library = load_library(destination / "editorial_library.json")
+    evidence_text = " ".join(str(row.get("text", "")) for row in transcript_rows)
+    if scene_analysis:
+        evidence_text += " " + " ".join(str((row.get("visual") or {}).get("summary", "")) for row in scene_analysis)
+    brain = build_brain_report(
+        source_metadata=getattr(info, "__dict__", {"path": str(source), "duration_seconds": info.duration_seconds}),
+        scenes=scene_analysis or [],
+        transcript=transcript_rows,
+        outputs=outputs,
+        quality=quality,
+        warnings=warnings,
+        library_version=int(library.get("version", 1)),
+    )
+    brain["content_category"] = infer_categories(evidence_text, library)
+    brain_json, brain_html = write_brain_report(brain, destination)
+    memory = ProjectMemory(destination / "jamrig_memory.sqlite3")
+    project_key = source.stem
+    memory.upsert_project(project_key, str(source), "completed", str(brain_json), {"resolution": resolution, "outputs": outputs})
+    memory.record_event(project_key, "production", "completed", "Quality Gate passed" if quality["ok"] else "Quality Gate reported warnings")
     report_progress(96, "write_report")
     report = {
         "status": "completed",
@@ -155,6 +177,10 @@ def process_video(
         "director_render_decisions_applied": False,
         "outputs": outputs,
         "quality": quality,
+        "brain_report": str(brain_json),
+        "brain_report_html": str(brain_html),
+        "editorial_library": str(destination / "editorial_library.json"),
+        "project_memory": str(destination / "jamrig_memory.sqlite3"),
         "warnings": warnings,
     }
     (destination / "processing_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

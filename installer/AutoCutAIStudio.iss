@@ -1,6 +1,6 @@
-#define AppName "AutoCut AI Studio"
-#define AppVersion "0.2.0-beta1"
-#define AppPublisher "AutoCut AI Studio contributors"
+#define AppName "JAMRIG AI"
+#define AppVersion "0.3.0-beta1"
+#define AppPublisher "JAMRIG AI contributors"
 #define AppExeName "AutoCutAIStudio.exe"
 
 [Setup]
@@ -8,11 +8,11 @@ AppId={{CA12FEF0-C4A1-4B73-BE22-6E0B36BD8B02}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\AutoCut AI Studio
+DefaultDirName={autopf}\JAMRIG AI
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist\installer
-OutputBaseFilename=AutoCut-AI-Studio-Beta-Setup-x64
+OutputBaseFilename=JAMRIG-AI-Setup
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 PrivilegesRequired=admin
