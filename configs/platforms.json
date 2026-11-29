@@ -1,0 +1,42 @@
+{
+  "youtube": {
+    "label": "YouTube",
+    "aspect_ratio": "16:9",
+    "width": 1920,
+    "height": 1080,
+    "video_codec": "libx264",
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "safe_area": {"top": 0.05, "bottom": 0.08, "left": 0.05, "right": 0.05}
+  },
+  "tiktok": {
+    "label": "TikTok",
+    "aspect_ratio": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "video_codec": "libx264",
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "safe_area": {"top": 0.12, "bottom": 0.18, "left": 0.06, "right": 0.06}
+  },
+  "facebook": {
+    "label": "Facebook",
+    "aspect_ratio": "16:9",
+    "width": 1920,
+    "height": 1080,
+    "video_codec": "libx264",
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "safe_area": {"top": 0.05, "bottom": 0.10, "left": 0.05, "right": 0.05}
+  },
+  "instagram": {
+    "label": "Instagram Reels",
+    "aspect_ratio": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "video_codec": "libx264",
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "safe_area": {"top": 0.12, "bottom": 0.18, "left": 0.06, "right": 0.06}
+  }
+}

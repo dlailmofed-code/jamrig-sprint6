@@ -1,0 +1,9 @@
+# Optional local AI pipeline
+faster-whisper>=1.1,<2
+
+# Optional OpenAI-compatible planner/client
+openai>=1.40,<2
+
+# Optional quality/vision helpers
+opencv-python>=4.10,<5
+Pillow>=10,<12

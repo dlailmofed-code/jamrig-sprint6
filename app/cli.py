@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+
+from engine.media import probe_media, write_manifest
+from engine.pipeline import process_video
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="autocut", description="AutoCut AI Studio")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("doctor", help="Check local tools")
+    for command in ("analyze", "process"):
+        p = sub.add_parser(command)
+        p.add_argument("--input", required=True)
+        p.add_argument("--output-dir", required=True)
+        p.add_argument("--platform", action="append", dest="platforms")
+        p.add_argument("--resolution", choices=["1080p", "2k", "4k"], default="1080p")
+        p.add_argument("--transcribe", action="store_true", help="Use optional faster-whisper")
+        p.add_argument("--whisper-model", default="large-v3-turbo")
+        p.add_argument("--analyze-scenes", action="store_true", help="Sample and analyze scenes with local Ollama")
+        p.add_argument("--use-director", action="store_true", help="Create an advisory Director plan using local DeepSeek")
+        p.add_argument("--shorts-count", type=int, default=3)
+        p.add_argument("--vision-base-url", default="http://127.0.0.1:11434", help="Local Ollama URL (loopback only)")
+        p.add_argument("--vision-model", help="Vision model name")
+    return parser
+
+
+def doctor() -> int:
+    checks = {name: shutil.which(name) or False for name in ("ffmpeg", "ffprobe")}
+    print(json.dumps({"checks": checks, "python": sys.version}, ensure_ascii=False, indent=2))
+    return 0 if all(checks.values()) else 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "doctor":
+        return doctor()
+    platforms = args.platforms or ["youtube", "tiktok", "facebook"]
+    if args.command == "analyze":
+        info = probe_media(args.input)
+        manifest = write_manifest(info, args.output_dir, args.resolution, platforms)
+        print(f"Analyzed: {info.path}")
+        print(f"Duration: {info.duration_seconds:.1f}s | {info.width}x{info.height} | {info.fps:.2f} fps")
+        print(f"Manifest: {manifest}")
+        return 0
+    report = process_video(
+        args.input, args.output_dir, platforms, args.resolution, args.transcribe,
+        args.whisper_model, args.analyze_scenes, args.shorts_count,
+        args.vision_base_url, args.vision_model, use_director=args.use_director,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

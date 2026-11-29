@@ -1,0 +1,40 @@
+{
+  "language": "ar",
+  "workspace_dir": "./workspace",
+  "cache_dir": "./workspace/cache",
+  "models_dir": "./models",
+  "local_only": true,
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "cloud_models_allowed": false,
+    "keep_alive_seconds": 0,
+    "sequential_gpu_models": true
+  },
+  "llm": {
+    "provider": "ollama-local",
+    "model": "deepseek-r1:8b",
+    "context_tokens": 4096,
+    "api_key_env": ""
+  },
+  "vision": {
+    "provider": "ollama-local",
+    "model": "qwen3-vl:4b",
+    "sample_seconds": 2.0,
+    "max_frames_per_request": 4
+  },
+  "transcription": {
+    "provider": "faster-whisper-local",
+    "model": "large-v3-turbo",
+    "language": "ar",
+    "device": "cuda",
+    "compute_type": "int8_float16",
+    "batch_size": 1
+  },
+  "defaults": {
+    "platforms": ["youtube", "tiktok", "facebook"],
+    "resolution": "1080p",
+    "shorts_count": 3,
+    "add_captions": true,
+    "add_outro": true
+  }
+}
