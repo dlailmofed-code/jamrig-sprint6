@@ -24,6 +24,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--whisper-model", default="large-v3-turbo")
         p.add_argument("--analyze-scenes", action="store_true", help="Sample and analyze scenes with local Ollama")
         p.add_argument("--use-director", action="store_true", help="Create an advisory Director plan using local DeepSeek")
+        p.add_argument("--use-council", action="store_true", help="Run sequential local creative roles and save a review-only council report")
+        p.add_argument("--council-model", default="deepseek-r1:8b", help="Installed local Ollama text model for council roles")
         p.add_argument("--shorts-count", type=int, default=3)
         p.add_argument("--vision-base-url", default="http://127.0.0.1:11434", help="Local Ollama URL (loopback only)")
         p.add_argument("--vision-model", help="Vision model name")
@@ -78,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         caption_language=args.caption_language, dub_language=args.dub_language,
         translation_model=args.translation_model,
         censor_sound=args.censor_sound, censor_words=args.censor_words,
+        use_council=args.use_council, council_model=args.council_model,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

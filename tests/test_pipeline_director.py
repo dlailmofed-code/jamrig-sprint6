@@ -4,6 +4,7 @@ from pathlib import Path
 
 from engine.media import MediaInfo
 import engine.pipeline as pipeline
+from core.council import AgentProposal, convene_council
 
 
 def _clip(start, end, title):
@@ -66,14 +67,27 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
         },
     )
 
+    def fake_council(graph, *, project_id, model):
+        return convene_council([
+            AgentProposal(
+                proposal_id="integration-hook", role="Hook Writer", area="title",
+                title="Evidence-backed hook", payload={"title": "The hook"},
+                evidence_refs=[graph.scenes[0]["ref_id"]], evidence_hash=graph.graph_hash,
+                confidence=0.8,
+            ),
+        ], graph, project_id=project_id)
+
+    monkeypatch.setattr(pipeline, "generate_council_report", fake_council)
+
     report = pipeline.process_video(
         str(source), str(tmp_path / "out"), ["youtube"],
-        analyze_scenes=True, use_director=True, shorts_count=1,
+        analyze_scenes=True, use_director=True, use_council=True, shorts_count=1,
     )
     plan_path = Path(report["director_plan"])
     saved_plan = json.loads(plan_path.read_text(encoding="utf-8"))
     output_plan = json.loads(Path(report["four_output_plan"]).read_text(encoding="utf-8"))
     evidence = json.loads(Path(report["evidence_graph"]).read_text(encoding="utf-8"))
+    council = json.loads(Path(report["council_report"]).read_text(encoding="utf-8"))
 
     assert plan_path.name == "director_plan.json"
     assert saved_plan["story_summary"] == "A concise gaming demonstration."
@@ -89,3 +103,6 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
     assert evidence["graph_hash"] == saved_plan["evidence_hash"]
     assert saved_plan["output_plans"]["promo"]["evidence_refs"] == [evidence["scenes"][0]["ref_id"]]
     assert output_plan["outputs"]["promo"]["evidence_refs"] == [evidence["scenes"][0]["ref_id"]]
+    assert council["project_id"] == source.stem
+    assert council["evidence_hash"] == evidence["graph_hash"]
+    assert council["decisions"][0]["status"] == "needs_review"

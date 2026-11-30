@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Callable
 
 from engine.audio_censor import CENSOR_SOUNDS, find_censor_ranges, render_censored_source
+from engine.council import generate_council_report
+from core.council import write_council_report
 from engine.director import build_director_plan
 from engine.dubbing import render_dubbed_source, synthesize_segments
 from engine.brain_report import build_brain_report, write_brain_report
@@ -90,6 +92,8 @@ def process_video(
     translation_model: str = DEFAULT_TRANSLATION_MODEL,
     censor_sound: str = "none",
     censor_words: list[str] | None = None,
+    use_council: bool = False,
+    council_model: str = "deepseek-r1:8b",
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -229,6 +233,15 @@ def process_video(
     )
     evidence_path = write_evidence_graph(evidence_graph, destination / "evidence.json")
     evidence_html = write_evidence_html(evidence_graph, destination / "Evidence_Lab.html")
+    council_path = None
+    if use_council:
+        try:
+            council = generate_council_report(
+                evidence_graph, project_id=source.stem, model=council_model,
+            )
+            council_path = write_council_report(council, destination / "council_report.json")
+        except (RuntimeError, OSError, ValueError) as exc:
+            warnings.append(f"council_failed:{exc}; no council decision was applied")
     director_plan = None
     director_plan_path = None
     if use_director:
@@ -429,6 +442,7 @@ def process_video(
         "warnings": warnings,
         "evidence_graph": str(evidence_path),
         "evidence_lab": str(evidence_html),
+        "council_report": str(council_path) if council_path else None,
     }
     (destination / "processing_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     report_progress(100, "complete")

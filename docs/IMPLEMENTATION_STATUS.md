@@ -30,6 +30,13 @@
 - The processing pipeline writes `evidence.json` and a self-contained Arabic/RTL `Evidence_Lab.html`; output plans carry overlapping evidence IDs and the transcript hash. The Brain Report links to the Evidence Lab.
 - Evidence IDs indicate temporal/source traceability only; they do not certify that a claim is true or a decision is approved. The report can display available records of all schema categories, but speaker diarization, OCR/visual-text extraction, claims/topics and human decision/debate UI remain future work.
 
+## Council foundation
+
+- Added typed proposal, debate, and creative-decision contracts with evidence-hash/reference validation, duplicate detection, deterministic provisional reconciliation, conflict records, and explicit approve/reject transitions.
+- Added sequential local Ollama roles (Context Editor, Story Editor, Skeptic/Fact Checker, Technical Director by default). Each receives a bounded Evidence Graph excerpt and must return schema-shaped JSON; role output remains a proposal and is never sent directly to FFmpeg.
+- Added optional `process --use-council [--council-model ...]`; a successful run writes `council_report.json`. Unsupported evidence blocks approval; a helper reports critical final-render blockers.
+- Limits: this is not yet the full Council Arena UI; no local Ollama role was run in this sandbox; reconciliation is a deterministic provisional ranker, not a separate Executive Producer model; human review is currently exposed through an API, not the GUI; the render pipeline does not yet enforce the helper's blocker list, and no council output is automatically applied to rendering.
+
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.
