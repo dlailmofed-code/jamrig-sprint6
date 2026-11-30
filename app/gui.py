@@ -45,6 +45,8 @@ TEXT = {
         "subtitle": "الاستدلال محلي عبر Ollama على هذا الجهاز. تنزيل النماذج اختياري ويحتاج إنترنت ومساحة تخزين.",
         "language": "English",
         "models": "إدارة نماذج AI المحلية",
+        "maintenance": "الصيانة والإصلاح",
+        "review_cover_seo": "مراجعة الغلاف وSEO",
         "models_title": "نماذج الذكاء الاصطناعي المحلية",
         "models_intro": "لكل نموذج دور: DeepSeek R1 للتخطيط، وQwen3-VL لفهم المشاهد، وQwen2.5 3B للترجمة. لا تُضمّن النماذج مع المثبّت ولا تُنزّل تلقائيًا؛ نزّل كل نموذج بعد موافقتك. تعمل محليًا، وشغّلها بالتتابع لتقليل ضغط الذاكرة.",
         "models_refresh": "تحديث قائمة النماذج",
@@ -120,6 +122,7 @@ TEXT = {
         "run": "ابدأ المعالجة",
         "checking": "فحص الأدوات",
         "open_folder": "فتح مجلد النتائج",
+        "review_empty": "شغّل المعالجة أولًا لإنشاء مقترحات الغلاف وSEO.",
         "ready": "جاهز — اختر فيديو ومجلد إخراج.",
         "beta_note": "المخرج يبني ثلاث مقاطع قصيرة مستقلة ويحتفظ بالأصل الكامل. راجع النصوص والكلمات المقترحة قبل النشر؛ لا توجد ضمانات لترتيب Google.",
         "tool_missing": "يلزم تثبيت FFmpeg وFFprobe وإضافتهما إلى PATH قبل المعالجة. بعد تثبيتهما أعد تشغيل التطبيق.",
@@ -151,6 +154,8 @@ TEXT = {
         "subtitle": "Inference runs locally through Ollama on this PC. Model downloads are optional and require Internet and disk space.",
         "language": "العربية",
         "models": "Manage local AI models",
+        "maintenance": "Maintenance & Repair",
+        "review_cover_seo": "Review cover & SEO",
         "models_title": "Local AI models",
         "models_intro": "Each model has a separate role: DeepSeek R1 plans edits, Qwen3-VL analyzes scenes, and Qwen2.5 3B translates. They are not bundled or downloaded automatically; approve each download yourself. Inference is local. Run models sequentially to reduce memory pressure.",
         "models_refresh": "Refresh model list",
@@ -226,6 +231,7 @@ TEXT = {
         "run": "Start processing",
         "checking": "Check tools",
         "open_folder": "Open output folder",
+        "review_empty": "Run processing first to create cover and SEO proposals.",
         "ready": "Ready — choose a video and output folder.",
         "beta_note": "Director builds three independent short edits and preserves the full source. Review suggested wording and keywords before publishing; ranking is not guaranteed.",
         "tool_missing": "FFmpeg and FFprobe must be installed and available on PATH. Restart the app after installing them.",
@@ -574,6 +580,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._apply_language()
         self._restore_settings()
+        self._update_review_button_state()
         self._set_status(TEXT[self.language]["ready"])
 
     def _build_ui(self) -> None:
@@ -597,6 +604,9 @@ class MainWindow(QMainWindow):
         self.models_button = QPushButton()
         self.models_button.clicked.connect(self._open_model_manager)
         header.addWidget(self.models_button, 0, Qt.AlignmentFlag.AlignTop)
+        self.maintenance_button = QPushButton()
+        self.maintenance_button.clicked.connect(self._open_maintenance_center)
+        header.addWidget(self.maintenance_button, 0, Qt.AlignmentFlag.AlignTop)
         self.language_button = QPushButton()
         self.language_button.setObjectName("languageButton")
         self.language_button.clicked.connect(self._toggle_language)
@@ -771,9 +781,14 @@ class MainWindow(QMainWindow):
         self.open_button = QPushButton()
         self.open_button.clicked.connect(self._open_output)
         self.open_button.setEnabled(False)
+        self.review_button = QPushButton()
+        self.review_button.setObjectName("reviewCoverSeoButton")
+        self.review_button.clicked.connect(self._open_review_dialog)
+        self.review_button.setEnabled(False)
         actions.addWidget(self.run_button)
         actions.addWidget(self.doctor_button)
         actions.addWidget(self.open_button)
+        actions.addWidget(self.review_button)
         root_layout.addLayout(actions)
 
         self.progress_bar = QProgressBar()
@@ -839,6 +854,7 @@ class MainWindow(QMainWindow):
         self.headline.setText(text["headline"])
         self.subtitle.setText(text["subtitle"])
         self.models_button.setText(text["models"])
+        self.maintenance_button.setText(text["maintenance"])
         self.language_button.setText(text["language"])
         self.beta_note.setText(text["beta_note"])
         self.input_group_title.setText(text["input_group"])
@@ -884,6 +900,7 @@ class MainWindow(QMainWindow):
         self.run_button.setText(text["run"])
         self.doctor_button.setText(text["checking"])
         self.open_button.setText(text["open_folder"])
+        self.review_button.setText(text["review_cover_seo"])
         self.log_title.setText(text["log_title"])
         for key, checkbox in self.platform_checks.items():
             checkbox.setText(text[key])
@@ -959,6 +976,30 @@ class MainWindow(QMainWindow):
         dialog = LocalModelManagerDialog(self.language, self)
         dialog.exec()
 
+    def _open_maintenance_center(self) -> None:
+        from app.maintenance_dialog import MaintenanceDialog
+
+        dialog = MaintenanceDialog(self.language, self)
+        dialog.exec()
+
+    def _open_review_dialog(self) -> None:
+        from app.review_dialog import CoverSeoReviewDialog
+
+        output = Path(self.last_output_dir or self.output_edit.text().strip()).expanduser()
+        try:
+            dialog = CoverSeoReviewDialog(output, self.language, self)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, TEXT[self.language]["review_cover_seo"], f"{TEXT[self.language]['review_empty']}\n\n{exc}")
+            return
+        dialog.exec()
+
+    def _update_review_button_state(self) -> None:
+        output = Path(self.last_output_dir or self.output_edit.text().strip()).expanduser()
+        self.review_button.setEnabled(
+            (output / "seo_plan.json").is_file()
+            and (output / "cover_plan.json").is_file()
+        )
+
     def _browse_video(self) -> None:
         title = TEXT[self.language]["select_video"]
         path, _ = QFileDialog.getOpenFileName(
@@ -974,6 +1015,7 @@ class MainWindow(QMainWindow):
         )
         if path:
             self.output_edit.setText(path)
+            self._update_review_button_state()
 
     def _browse_logo(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -1199,6 +1241,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(100)
         self._set_status(text["done_warn"] if warnings else text["done"])
         self.open_button.setEnabled(Path(self.last_output_dir).is_dir())
+        self._update_review_button_state()
         QMessageBox.information(
             self, text["done"], text["done_details"].format(path=self.last_output_dir)
         )

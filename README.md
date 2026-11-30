@@ -35,7 +35,11 @@ This is not a full interactive Timeline editor or a multi-clip compositor: each 
 
 ### Sprint 6 — review-only covers, SEO and publishing manifests
 
-Each processing run now writes `seo_plan.json`, `cover_plan.json`, and one `publish_packages/<platform>/publish_package.json` for each selected platform. SEO suggestions are extractive and evidence-linked (up to three title alternatives); cover drafts use sampled source frames and evidence-linked wording, with PNG previews under `covers/`. All proposals remain unapproved. The cover renderer adds layout, color panels and text only; it does not detect/track subjects or remove backgrounds. The manifests organize local files and report review blockers; they do not call platform APIs, copy/upload videos, or publish. A GUI review/approval editor and platform-specific metadata adaptation remain future work. Without transcript or scene evidence, plans may be empty and the package remains blocked.
+Each processing run writes `seo_plan.json`, `cover_plan.json`, and one `publish_packages/<platform>/publish_package.json` for each selected platform. SEO suggestions are extractive and evidence-linked (up to three title alternatives); cover drafts use sampled source frames and evidence-linked wording, with PNG previews under `covers/`. Proposals remain unapproved until a person reviews them in **Review cover & SEO**. Local per-platform review records include an input fingerprint; if processing files change, the old approval is cleared and must be reviewed again. The cover renderer adds layout, color panels and text only; it does not detect/track subjects or remove backgrounds. These manifests and reviews do not call platform APIs, copy/upload videos, or publish. Platform-specific metadata adaptation remains future work. Without transcript or scene evidence, plans may be empty and packages remain blocked.
+
+### Maintenance and repair
+
+The bilingual **Maintenance & Repair** window checks local components, can repair Whisper weights through a staged download and validation before replacement (retaining the prior weights for recovery), and can download one Ollama model at a time. Its application-update action opens the official releases page for a manual update; it is not an in-app self-updater and does not roll back the application. Repair tools do not upload or publish user media.
 
 ### Windows packaging
 

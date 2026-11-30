@@ -64,12 +64,20 @@
 - Integrated `seo_plan.json`, `cover_plan.json`, cover PNG drafts under `covers/`, and review-only per-platform manifests in `publish_packages/` into the pipeline. Manifests do not copy media, call platform APIs or upload/publish. Each remains `user_approved: false`, `auto_upload: false`, `publish_ready: false` until external human review.
 - Added JSON schemas for Cover Candidate, Cover Plan, SEO proposals and platform package manifests. Focused validation: 24 tests across Cover Studio, SEO, publishing and pipeline smoke tests passed; full suite: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` — 144 passed. `compileall`, CLI `process --help`, all schema JSON parsing/Draft 2020-12 meta-schema checks, and `git diff --check` passed.
 - FFmpeg smoke test generated a 2-second synthetic source and rendered three 1280×720 Arabic PNG draft covers through actual frame extraction and Pillow RAQM; outputs opened as PNG and all remained unapproved. This checks the cover rendering path, not visual quality on production footage.
-- Scope limits: this is a pipeline/API foundation, not an interactive Cover Studio or SEO approval GUI. The renderer overlays text and panels but does not remove backgrounds, detect/track subjects, or select an optimal frame. SEO is evidence-extractive rather than platform-adapted. Empty evidence produces no proposals/drafts and publishing remains blocked. A generated test-cover from real production footage and Windows packaging/font verification remain untested.
-- GitHub: Sprint 5 commit `a394218` and Sprint 6 commit `9851e92` were pushed to `dlailmofed-code/jamrig-sprint6` on `autocut-ai-studio`. PR #1 to `jamspound/jamrig:autocut-ai-studio` is open for review. The upstream repository remains read-only for this account; use the `sprint6fork` remote for follow-up pushes.
+- Historical Sprint 6 limits were partly addressed by the follow-up work below. The renderer still overlays text and panels only; it does not remove backgrounds, detect/track subjects, or select an optimal frame. SEO remains evidence-extractive rather than platform-adapted. Empty evidence produces no proposals/drafts and publishing remains blocked. A GUI workflow does not replace real-footage quality review.
+
+## Sprint 6 follow-up — review and maintenance UI
+
+- Added bilingual GUI review of cover drafts and evidence-linked SEO proposals, with explicit local selection and human confirmation. Platform reviews are saved separately from generated packages and are fingerprinted against SEO/cover plans, processing report, package manifest, and recommended video metadata. A changed or unverifiable fingerprint clears the old checkbox and requires review again.
+- Added bilingual Maintenance & Repair UI with component diagnostics, repair of Whisper only, one-at-a-time Ollama model download, and a link to official releases for manual application updates. Whisper repair stages the download, validates and tests it before replacement, and preserves the prior weights for recovery.
+- Hard safety limits remain: review records never set `auto_upload` or `publish_ready` to true, the app does not upload or publish, and the application update button is informational/manual rather than a self-updater. There is no application-update rollback mechanism.
+- Verification in this Sandbox: complete suite `QT_QPA_PLATFORM=offscreen pytest -q` — 154 passed. Focused FFmpeg/pipeline/cover/timeline checks — 31 passed. `python -m compileall -q app core engine tests` and `git diff --check` passed after the code and documentation updates. `jsonschema` is declared in `requirements-dev.txt` so schema tests are reproducible.
+- This environment is Linux `aarch64`; no Windows 10/11 x64 installer build, clean Windows installation, Windows SAPI/font test, or test on production footage was performed. No new release artifact was built here.
+- GitHub fork access is read-only (`READ`); the working changes are local and have not been pushed. A Windows CI build and new installation URL therefore cannot be claimed for these changes. See `docs/KNOWN_ISSUES_AR.md` for delivery constraints and the older published installer distinction.
 
 ## Beta limitations and next gates
 
-1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.
+1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment; the follow-up changes do not have a new installer.
 2. The bundled Gyan FFmpeg build is GPLv3; retain third-party license notices and corresponding-source/build information before redistribution.
 3. Long-form keep/remove decisions remain review-only and are not applied to Full Original.
 4. Arabic caption rendering depends on FFmpeg/libass/fonts installed in the target build; professional caption styling and bundled licensed fonts are not yet verified.
@@ -78,4 +86,4 @@
 7. The app accepts a user-provided opening jingle but does not compose or generate new music. Quality review/repair loops, phone control and advanced automatic effects remain future work.
 8. Topic overlays and keyword plans are editorial suggestions, not a promise of Google/YouTube indexing, ranking, leads or sales. Review wording for accuracy and platform policy.
 
-Do not describe the Beta as fully autonomous or as a Windows-tested release until the Windows build and clean-machine test pass.
+Do not describe the Beta as fully autonomous, self-updating, or as a Windows-tested release until the corresponding Windows build and clean-machine test pass.
