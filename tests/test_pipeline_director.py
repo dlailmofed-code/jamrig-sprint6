@@ -88,6 +88,7 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
     output_plan = json.loads(Path(report["four_output_plan"]).read_text(encoding="utf-8"))
     evidence = json.loads(Path(report["evidence_graph"]).read_text(encoding="utf-8"))
     council = json.loads(Path(report["council_report"]).read_text(encoding="utf-8"))
+    audio_plan = json.loads(Path(report["audio_plan"]).read_text(encoding="utf-8"))
 
     assert plan_path.name == "director_plan.json"
     assert saved_plan["story_summary"] == "A concise gaming demonstration."
@@ -106,3 +107,60 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
     assert council["project_id"] == source.stem
     assert council["evidence_hash"] == evidence["graph_hash"]
     assert council["decisions"][0]["status"] == "needs_review"
+    assert audio_plan["separation_status"] == "mixed_source"
+    assert Path(report["caption_review"]).is_file()
+
+
+def test_unreviewed_translated_captions_are_not_passed_to_platform_render(tmp_path: Path, monkeypatch):
+    source = tmp_path / "speech.mp4"
+    source.write_bytes(b"source")
+    info = MediaInfo(
+        path=str(source), duration_seconds=10.0, width=640, height=360,
+        fps=25.0, video_codec="h264", audio_codec="aac", format_name="mp4",
+        size_bytes=6, audio_stream_count=1,
+    )
+    monkeypatch.setattr(pipeline, "probe_media", lambda _path: info)
+    monkeypatch.setattr(
+        pipeline, "write_manifest",
+        lambda _info, out, _resolution, _platforms: Path(out) / "manifest.json",
+    )
+    monkeypatch.setattr(pipeline, "detect_silences", lambda _path: [])
+    monkeypatch.setattr(pipeline, "render_without_silence", lambda _src, out, *_args: Path(out).write_bytes(b"clean"))
+    rendered_subtitles = []
+
+    def render_platform(_source, output, *_args, subtitle_path=None, **_kwargs):
+        rendered_subtitles.append(subtitle_path)
+        Path(output).write_bytes(b"platform")
+
+    monkeypatch.setattr(pipeline, "render_platform", render_platform)
+    monkeypatch.setattr(pipeline, "check_outputs", lambda *_args: {"ok": True})
+
+    def fake_transcribe(_source, out, *_args, **_kwargs):
+        transcript = Path(out) / "transcript.json"
+        transcript.write_text(json.dumps({
+            "language": "en", "segments": [{"start": 0.0, "end": 2.0, "text": "Hello"}],
+        }), encoding="utf-8")
+        original_srt = Path(out) / "original.srt"
+        original_srt.write_text("", encoding="utf-8")
+        return original_srt, transcript
+
+    monkeypatch.setattr(pipeline, "transcribe_to_srt", fake_transcribe)
+    monkeypatch.setattr(pipeline, "prepare_caption_rows", lambda rows, *_args, **_kwargs: [{
+        **rows[0], "text": "مرحبا", "source_text": "Hello", "translated_text": "مرحبا",
+        "target_language": "ar", "translation_review_status": "needs_review",
+        "review_flags": ["machine_translation_requires_human_review"],
+    }])
+    monkeypatch.setattr(
+        pipeline, "write_kept_srt",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("unapproved captions must not be retimed for rendering")),
+    )
+
+    report = pipeline.process_video(
+        str(source), str(tmp_path / "out"), ["youtube"], transcribe=True,
+        caption_language="ar",
+    )
+
+    assert rendered_subtitles == [None]
+    assert any("captions_not_burned" in warning for warning in report["warnings"])
+    assert "full_original" in report["outputs"]
+    assert Path(report["outputs"]["full_original"]).read_bytes() == source.read_bytes()

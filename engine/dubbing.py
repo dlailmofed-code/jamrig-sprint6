@@ -105,6 +105,7 @@ def render_dubbed_source(
     output_path: str | Path,
     speech_segments: list[tuple[Path, float, float]],
     duration: float,
+    audio_plan: dict[str, Any] | None = None,
 ) -> Path:
     """Mix local translated speech over reduced original audio, without changing the video stream."""
     source = Path(input_path).resolve()
@@ -119,7 +120,19 @@ def render_dubbed_source(
     for path, _start, _end in speech_segments:
         command.extend(["-i", str(Path(path).resolve())])
 
-    graph = ["[0:a]volume=0.28[original]"]
+    source_gain = 0.28
+    dub_gain = 1.0
+    ducking = {"enabled": False, "attack_ms": 80, "release_ms": 350, "depth_db": -10.0}
+    if audio_plan:
+        from engine.audio_plan import gain_db_to_linear
+
+        for track in audio_plan.get("tracks", []):
+            if track.get("id") == "source_audio_0" and not track.get("muted", False):
+                source_gain = gain_db_to_linear(track.get("gain_db", -11.0))
+            elif track.get("kind") == "dub" and not track.get("muted", False):
+                dub_gain = gain_db_to_linear(track.get("gain_db", -1.0))
+        ducking = audio_plan.get("ducking", ducking)
+    graph = [f"[0:a]volume={source_gain:.6f}[original]"]
     voice_labels = []
     for index, (path, start, end) in enumerate(speech_segments, start=1):
         label = f"voice{index - 1}"
@@ -138,13 +151,20 @@ def render_dubbed_source(
         if tempo > 1.02:
             tempo_filters.append(f"atempo={tempo:.4f}")
         tempo_filters.append(f"atrim=duration={available:.3f}")
-        tempo_filters.extend([f"adelay={delay_ms}|{delay_ms}", "volume=1.0"])
+        tempo_filters.extend([f"adelay={delay_ms}|{delay_ms}", f"volume={dub_gain:.6f}"])
         graph.append(f"[{index}:a]{','.join(tempo_filters)}[{label}]")
         voice_labels.append(f"[{label}]")
-    graph.append(
-        f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:duration=longest:normalize=0[voices]"
-    )
-    graph.append("[original][voices]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+    graph.append(f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:duration=longest:normalize=0[voices]")
+    mix_source = "original"
+    if ducking.get("enabled"):
+        attack = max(1, min(1000, int(ducking.get("attack_ms", 80))))
+        release = max(10, min(5000, int(ducking.get("release_ms", 350))))
+        depth = float(ducking.get("depth_db", -10.0))
+        # sidechaincompress is intentionally applied to the whole source mix; it cannot isolate game audio.
+        ratio = max(2.0, min(20.0, abs(depth) / 2.0))
+        graph.append(f"[original][voices]sidechaincompress=threshold=0.03:ratio={ratio:.2f}:attack={attack}:release={release}[ducked]")
+        mix_source = "ducked"
+    graph.append(f"[{mix_source}][voices]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
     command.extend([
         "-filter_complex", ";".join(graph),
         "-map", "0:v:0", "-map", "[aout]",

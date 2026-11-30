@@ -23,6 +23,9 @@ def test_translate_segments_preserves_timing_and_uses_local_structured_chat():
     )
     assert result[0]["start"] == 1.0
     assert result[0]["text"] == "Good morning [عربي]"
+    assert result[0]["source_text"] == "Good morning"
+    assert result[0]["translated_text"] == "Good morning [عربي]"
+    assert result[0]["translation_review_status"] == "needs_review"
     assert client.calls[0][0] == "qwen2.5:3b"
     assert client.calls[0][2]["json_schema"]["required"] == ["translations"]
 

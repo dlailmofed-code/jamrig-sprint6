@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.local_models import DEFAULT_OLLAMA_URL, OllamaLocalClient
+from engine.typography import normalize_caption_text, wrap_caption_text
 
 DEFAULT_TRANSLATION_MODEL = "qwen2.5:3b"
 TRANSLATION_BATCH_SIZE = 8
@@ -33,6 +34,15 @@ def translate_segments(
         raise ValueError("Translation target must be 'ar' or 'en'.")
     client = client or OllamaLocalClient(DEFAULT_OLLAMA_URL, timeout=1200.0)
     result = [dict(row) for row in transcript]
+    for row in result:
+        source_text = normalize_caption_text(row.get("source_text", row.get("text", "")))
+        row["source_text"] = source_text
+        row["source_language"] = row.get("source_language") or detect_script(source_text)
+        row["target_language"] = target
+        row["translated_text"] = None
+        row["translation_confidence"] = None
+        row["translation_review_status"] = "not_required"
+        row["review_flags"] = list(row.get("review_flags", [])) if isinstance(row.get("review_flags", []), list) else []
     valid = [(index, str(row.get("text", "")).strip()) for index, row in enumerate(result)]
     # Preserve speech already in the requested script instead of asking the model to paraphrase it.
     valid = [(index, text) for index, text in valid if text and detect_script(text) != target]
@@ -76,7 +86,11 @@ def translate_segments(
         for (index, _source), text in zip(batch, translated):
             if not isinstance(text, str) or not text.strip():
                 raise RuntimeError("The local translation model returned an empty translated segment.")
-            result[index]["text"] = text.strip()
+            clean_translation = normalize_caption_text(text)
+            result[index]["text"] = clean_translation
+            result[index]["translated_text"] = clean_translation
+            result[index]["translation_review_status"] = "needs_review"
+            result[index]["review_flags"].append("machine_translation_requires_human_review")
     return result
 
 
@@ -92,7 +106,10 @@ def prepare_caption_rows(
     if mode == "source":
         return [dict(row) for row in transcript]
     if mode in {"ar", "en"}:
-        return translate_segments(transcript, mode, model=model, client=client)
+        result = translate_segments(transcript, mode, model=model, client=client)
+        for row in result:
+            row["display_text"] = row.get("text", "")
+        return result
     if mode != "bilingual":
         raise ValueError("Caption language must be source, ar, en, or bilingual.")
 
@@ -116,6 +133,17 @@ def prepare_caption_rows(
             row["text"] = f"{original_text}\n{translated_text}" if translated_text else original_text
         else:
             row["text"] = f"{translated_text}\n{original_text}" if translated_text else original_text
+        row["source_text"] = original_text
+        row["translated_text"] = translated_text or None
+        row["target_language"] = "en" if detect_script(original_text) == "ar" else "ar"
+        row["translation_review_status"] = "needs_review" if translated_text else "not_required"
+        row["translation_confidence"] = None
+        if translated_text:
+            flags = list(row.get("review_flags", [])) if isinstance(row.get("review_flags", []), list) else []
+            if "machine_translation_requires_human_review" not in flags:
+                flags.append("machine_translation_requires_human_review")
+            row["review_flags"] = flags
+        row["display_text"] = row["text"]
         result.append(row)
     return result
 
@@ -133,7 +161,7 @@ def write_transcript_srt(transcript: list[dict[str, Any]], path: str | Path) -> 
             start, end = float(row.get("start", 0)), float(row.get("end", 0))
         except (TypeError, ValueError):
             continue
-        text = str(row.get("text", "")).strip()
+        text = wrap_caption_text(row.get("text", ""))
         if not text or end <= start:
             continue
         number += 1

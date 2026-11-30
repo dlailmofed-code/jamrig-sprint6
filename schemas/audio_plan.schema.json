@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jamrig.local/schemas/audio_plan.schema.json",
+  "title": "JAMRIG Audio Plan",
+  "type": "object",
+  "required": ["schema_version", "tracks", "ducking", "separation_confidence", "separation_status", "warnings"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}},
+    "ducking": {
+      "type": "object", "required": ["enabled", "attack_ms", "release_ms", "depth_db"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "attack_ms": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "release_ms": {"type": "integer", "minimum": 10, "maximum": 5000},
+        "depth_db": {"type": "number", "minimum": -24, "maximum": 0}
+      },
+      "additionalProperties": false
+    },
+    "separation_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "separation_status": {"enum": ["not_assessed", "separate_streams", "mixed_source", "estimated"]},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "track": {
+      "type": "object",
+      "required": ["id", "kind", "gain_db", "muted", "source_stream_index", "duck_target"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["voice", "game", "music", "sfx", "noise", "unknown", "dub"]},
+        "gain_db": {"type": "number", "minimum": -60, "maximum": 12},
+        "muted": {"type": "boolean"},
+        "source_stream_index": {"type": ["integer", "null"], "minimum": 0},
+        "duck_target": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

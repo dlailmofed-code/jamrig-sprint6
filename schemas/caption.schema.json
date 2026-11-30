@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jamrig.local/schemas/caption.schema.json",
+  "title": "JAMRIG Subtitle Cue",
+  "type": "object",
+  "required": ["id", "start", "end", "source", "translation", "display_text", "source_language", "target_language", "direction", "font", "max_lines", "position", "review_status", "confidence", "review_flags", "reviewed_by", "review_note"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "start": {"type": "number", "minimum": 0},
+    "end": {"type": "number", "exclusiveMinimum": 0},
+    "source": {"type": "string", "minLength": 1},
+    "translation": {"type": ["string", "null"]},
+    "display_text": {"type": "string", "minLength": 1},
+    "source_language": {"type": "string"},
+    "target_language": {"type": ["string", "null"]},
+    "direction": {"enum": ["rtl", "ltr"]},
+    "font": {"type": "string"},
+    "max_lines": {"type": "integer", "minimum": 1, "maximum": 4},
+    "position": {"enum": ["bottom_safe", "top_safe", "center"]},
+    "review_status": {"enum": ["not_required", "needs_review", "approved", "rejected"]},
+    "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "review_flags": {"type": ["array", "null"], "items": {"type": "string"}},
+    "reviewed_by": {"type": ["string", "null"]},
+    "review_note": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}

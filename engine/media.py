@@ -18,6 +18,7 @@ class MediaInfo:
     audio_codec: str | None
     format_name: str
     size_bytes: int
+    audio_stream_count: int = 0
 
 
 def _run_json(command: list[str]) -> dict:
@@ -53,6 +54,7 @@ def probe_media(path: str | Path) -> MediaInfo:
     if not video:
         raise ValueError("The input file has no video stream")
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    audio_stream_count = sum(1 for stream in streams if stream.get("codec_type") == "audio")
     fmt = payload.get("format", {})
     duration = float(fmt.get("duration") or video.get("duration") or 0.0)
     return MediaInfo(
@@ -65,6 +67,7 @@ def probe_media(path: str | Path) -> MediaInfo:
         audio_codec=(str(audio.get("codec_name")) if audio else None),
         format_name=str(fmt.get("format_name") or "unknown"),
         size_bytes=source.stat().st_size,
+        audio_stream_count=audio_stream_count,
     )
 
 

@@ -35,6 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
             "--caption-language", choices=["source", "ar", "en", "bilingual"], default="source",
             help="Caption script: source speech, Arabic, English, or source plus the other language",
         )
+        p.add_argument("--caption-review-file", help="Optional edited caption_review.json; approved translations may then be rendered")
+        p.add_argument("--dub-review-file", help="Optional edited dub_review.json; approved speech translations may then be synthesized")
         p.add_argument(
             "--dub-language", choices=["none", "ar", "en"], default="none",
             help="Optional local spoken translation using an installed Windows speech voice",
@@ -81,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         translation_model=args.translation_model,
         censor_sound=args.censor_sound, censor_words=args.censor_words,
         use_council=args.use_council, council_model=args.council_model,
+        caption_review_file=args.caption_review_file,
+        dub_review_file=args.dub_review_file,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import sys
 
+from engine.typography import normalize_caption_text, wrap_caption_text
+
 
 def transcribe_to_srt(
     input_path: str | Path,
@@ -56,7 +58,7 @@ def transcribe_to_srt(
     rows = []
     srt_lines = []
     for segment in segments:
-        text = segment.text.strip()
+        text = normalize_caption_text(segment.text)
         if not text:
             continue
         rows.append({
@@ -102,7 +104,7 @@ def write_clip_srt(transcript: list[dict], start: float, end: float, path: str |
             row_start, row_end = float(row.get("start", 0)), float(row.get("end", 0))
         except (TypeError, ValueError):
             continue
-        text = str(row.get("text", "")).strip()
+        text = wrap_caption_text(row.get("text", ""))
         overlap_start, overlap_end = max(start, row_start), min(end, row_end)
         if not text or overlap_end <= overlap_start:
             continue
@@ -131,7 +133,7 @@ def write_kept_srt(transcript: list[dict], keep_ranges: list[tuple[float, float]
                 row_start, row_end = float(row.get("start", 0)), float(row.get("end", 0))
             except (TypeError, ValueError):
                 continue
-            text = str(row.get("text", "")).strip()
+            text = wrap_caption_text(row.get("text", ""))
             clipped_start, clipped_end = max(row_start, keep_start), min(row_end, keep_end)
             if text and clipped_end > clipped_start:
                 rows.append((
@@ -153,7 +155,7 @@ def write_overlay_srt(text: str, duration: float, path: str | Path) -> Path:
     """Create a brief, reviewable top-of-frame keyword card for a promo."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    clean = " ".join(str(text).split())[:100]
+    clean = normalize_caption_text(text).replace("\n", " ")[:100]
     if clean and duration > 0:
         end = min(max(0.8, duration), 3.0)
         content = f"1\n{_timestamp(0)} --> {_timestamp(end)}\n{clean}\n"

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from engine.audio_censor import CENSOR_SOUNDS, find_censor_ranges, render_censored_source
+from engine.audio_plan import build_audio_plan, write_audio_plan
 from engine.council import generate_council_report
 from core.council import write_council_report
 from engine.director import build_director_plan
@@ -23,6 +24,7 @@ from engine.render import _keep_ranges, detect_silences, render_platform, render
 from engine.understanding import analyze_video_scenes
 from engine.transcribe import transcribe_to_srt, write_clip_srt, write_kept_srt, write_overlay_srt
 from engine.translation import DEFAULT_TRANSLATION_MODEL, prepare_caption_rows, translate_segments, write_transcript_srt
+from engine.typography import apply_caption_reviews, build_subtitle_cues, caption_review_blockers, write_caption_review
 from engine.vision import VisionAnalyzer
 
 
@@ -94,6 +96,8 @@ def process_video(
     censor_words: list[str] | None = None,
     use_council: bool = False,
     council_model: str = "deepseek-r1:8b",
+    caption_review_file: str | None = None,
+    dub_review_file: str | None = None,
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -125,6 +129,10 @@ def process_video(
     transcript = None
     transcription_meta: dict = {}
     warnings: list[str] = []
+    audio_stream_count = int(getattr(info, "audio_stream_count", 0) or (1 if info.audio_codec else 0))
+    audio_plan = build_audio_plan(audio_stream_count, dubbing_enabled=False)
+    audio_plan_path = write_audio_plan(audio_plan, destination / "audio_plan.json")
+    warnings.extend(audio_plan.warnings)
     if transcribe:
         report_progress(15, "transcribe")
         try:
@@ -146,10 +154,30 @@ def process_video(
         prepare_caption_rows(transcript_rows, caption_language, model=translation_model)
         if transcript_rows else []
     )
+    caption_target = caption_language if caption_language in {"ar", "en", "bilingual"} else None
+    caption_cues = build_subtitle_cues(
+        transcript_rows, caption_rows if caption_language != "source" else None,
+        source_language=str(transcription_meta.get("language") or "unknown"),
+        target_language=caption_target,
+    )
+    if caption_review_file:
+        caption_cues = apply_caption_reviews(caption_cues, caption_review_file)
+        for row, cue in zip(caption_rows, caption_cues):
+            row["text"] = cue.display_text
+            row["translated_text"] = cue.translation
+            row["translation_review_status"] = cue.review_status
+            row["reviewed_by"] = cue.reviewed_by
+            row["review_note"] = cue.review_note
+    caption_review_path = write_caption_review(caption_cues, destination / "caption_review.json")
+    caption_blockers = caption_review_blockers(caption_cues)
+    caption_render_allowed = not caption_blockers
+    if caption_language != "source" and caption_blockers:
+        warnings.append("captions_not_burned: translated caption candidates require human review; see caption_review.json")
     if caption_rows:
         srt = write_transcript_srt(caption_rows, destination / f"{source.stem}.captions.srt")
     render_source = source
     dubbed_work_path: Path | None = None
+    dub_review_path: Path | None = None
     censored_work_path: Path | None = None
     if dub_language != "none":
         report_progress(20, "translation")
@@ -157,14 +185,34 @@ def process_video(
             caption_rows if caption_language == dub_language and caption_rows
             else translate_segments(transcript_rows, dub_language, model=translation_model)
         )
-        report_progress(24, "voice_generation")
-        voice_cache = destination / ".jamrig_voice_cache"
-        voice_segments = synthesize_segments(dub_rows, dub_language, voice_cache)
-        dubbed_work_path = destination / f".{source.stem}.jamrig_dubbed_work.mp4"
-        render_source = render_dubbed_source(
-            source, dubbed_work_path, voice_segments, info.duration_seconds
+        dub_cues = build_subtitle_cues(
+            transcript_rows, dub_rows, source_language=str(transcription_meta.get("language") or "unknown"),
+            target_language=dub_language,
         )
-        shutil.rmtree(voice_cache, ignore_errors=True)
+        if dub_review_file:
+            dub_cues = apply_caption_reviews(dub_cues, dub_review_file)
+            for row, cue in zip(dub_rows, dub_cues):
+                row["text"] = cue.display_text
+                row["translated_text"] = cue.translation
+                row["translation_review_status"] = cue.review_status
+                row["reviewed_by"] = cue.reviewed_by
+                row["review_note"] = cue.review_note
+        dub_review_path = write_caption_review(dub_cues, destination / "dub_review.json")
+        if caption_review_blockers(dub_cues):
+            warnings.append("dubbing_not_rendered: translated speech requires human review; see dub_review.json")
+        else:
+            audio_plan = build_audio_plan(audio_stream_count, dubbing_enabled=True)
+            audio_plan_path = write_audio_plan(audio_plan, destination / "audio_plan.json")
+            warnings.extend(item for item in audio_plan.warnings if item not in warnings)
+            report_progress(24, "voice_generation")
+            voice_cache = destination / ".jamrig_voice_cache"
+            voice_segments = synthesize_segments(dub_rows, dub_language, voice_cache)
+            dubbed_work_path = destination / f".{source.stem}.jamrig_dubbed_work.mp4"
+            render_source = render_dubbed_source(
+                source, dubbed_work_path, voice_segments, info.duration_seconds,
+                audio_plan=audio_plan.to_dict(),
+            )
+            shutil.rmtree(voice_cache, ignore_errors=True)
     censor_ranges = (
         find_censor_ranges(transcript_rows, censor_words)
         if censor_sound != "none" else []
@@ -184,8 +232,8 @@ def process_video(
     clean = destination / f"{source.stem}.clean.mp4"
     report_progress(38, "clean_render")
     render_without_silence(render_source, clean, info.duration_seconds, silences)
-    platform_srt = srt
-    if srt and caption_rows:
+    platform_srt = srt if caption_render_allowed else None
+    if srt and caption_rows and caption_render_allowed:
         retimed_srt = destination / f"{source.stem}.captions.clean.srt"
         platform_srt = write_kept_srt(
             caption_rows, _keep_ranges(info.duration_seconds, silences), retimed_srt
@@ -307,7 +355,7 @@ def process_video(
             target = destination / f"{source.stem}.{output_type}.mp4"
             render_promo(
                 render_source, target, plan["start"], plan["end"],
-                captions_path=captions_path if caption_rows else None,
+                captions_path=captions_path if caption_rows and caption_render_allowed else None,
                 overlay_path=overlay_path if plan.get("overlay_text") else None,
                 logo_path=logo_path,
                 jingle_path=jingle_path,
@@ -317,6 +365,7 @@ def process_video(
             expected_dimensions[output_type] = (1080, 1920)
             plan["path"] = str(target)
             plan["captions_path"] = str(captions_path) if caption_rows else None
+            plan["captions_review_required"] = bool(caption_blockers)
             plan["branding"] = {"logo_enabled": bool(logo_path), "jingle_enabled": bool(jingle_path)}
             # Keep the older promo_01 alias for existing automation; it references the first real edit.
             if index == 1:
@@ -443,6 +492,9 @@ def process_video(
         "evidence_graph": str(evidence_path),
         "evidence_lab": str(evidence_html),
         "council_report": str(council_path) if council_path else None,
+        "audio_plan": str(audio_plan_path),
+        "caption_review": str(caption_review_path),
+        "dub_review": str(dub_review_path) if dub_review_path else None,
     }
     (destination / "processing_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     report_progress(100, "complete")
