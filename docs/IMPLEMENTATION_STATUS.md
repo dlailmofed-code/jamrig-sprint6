@@ -57,6 +57,15 @@
 - FFmpeg smoke test: a synthetic 4-second source rendered through the Timeline path with Arabic captions, an Arabic overlay, high-contrast style, `fit_blur`, and allowlisted fade. FFprobe reported 4.000 s, H.264/yuv420p video at 320x568, and AAC audio; a frame was visually checked with installed Noto Sans Arabic. This does not verify JAMRIG against production footage or a Windows font stack.
 - The remote branch was at zero ahead/behind immediately before the local Sprint 5 commit. The commit is ready locally, but GitHub rejected the push with HTTP 403 (permission denied); the remote branch was not changed. Windows packaging, GPU/RTX, Windows SAPI, and clean Windows installation have not been tested in this Linux sandbox.
 
+## Sprint 6 — Cover Studio, SEO and publishing packages (foundation)
+
+- Added evidence-linked CoverCandidate contracts, weighted scoring (readability 35%, truthfulness 30%, subject clarity 20%, brand fit 10%, curiosity 5%), three-to-five unapproved alternatives, and bounded Pillow PNG drafts rendered from a source still. Pillow is declared as a dependency; Arabic layout uses Pillow RAQM when available and installed font fallbacks.
+- Added offline extractive SEO proposals linked to evidence IDs, including up to three distinct literal title alternatives, a description, a hook, a keyword/hashtag and cover text. Risk signals are surfaced; the system does not generate ranking/viral promises or approve copy.
+- Integrated `seo_plan.json`, `cover_plan.json`, cover PNG drafts under `covers/`, and review-only per-platform manifests in `publish_packages/` into the pipeline. Manifests do not copy media, call platform APIs or upload/publish. Each remains `user_approved: false`, `auto_upload: false`, `publish_ready: false` until external human review.
+- Added JSON schemas for Cover Candidate, Cover Plan, SEO proposals and platform package manifests. Focused validation: 24 tests across Cover Studio, SEO, publishing and pipeline smoke tests passed; full suite: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` — 144 passed. `compileall`, CLI `process --help`, all schema JSON parsing/Draft 2020-12 meta-schema checks, and `git diff --check` passed.
+- FFmpeg smoke test generated a 2-second synthetic source and rendered three 1280×720 Arabic PNG draft covers through actual frame extraction and Pillow RAQM; outputs opened as PNG and all remained unapproved. This checks the cover rendering path, not visual quality on production footage.
+- Scope limits: this is a pipeline/API foundation, not an interactive Cover Studio or SEO approval GUI. The renderer overlays text and panels but does not remove backgrounds, detect/track subjects, or select an optimal frame. SEO is evidence-extractive rather than platform-adapted. Empty evidence produces no proposals/drafts and publishing remains blocked. A generated test-cover from real production footage and Windows packaging/font verification remain untested.
+
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.

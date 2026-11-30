@@ -16,6 +16,10 @@
 - [x] Caption and evidence-based keyword overlay tracks for short edits
 - [x] Gaming vertical framing that preserves the full gameplay frame
 - [x] Unit tests and compile/config checks in Linux development environment
+- [x] Sprint 6 foundation: evidence-linked Cover Candidate scoring and unapproved PNG drafts
+- [x] Sprint 6 foundation: extractive SEO proposals and review-only platform package manifests
+- [ ] Interactive Cover Studio / SEO review and explicit approval workflow in the GUI
+- [ ] Platform-specific metadata adaptation and publish readiness validation; keep upload disabled unless separately designed and approved
 - [ ] Real-media FFmpeg integration test on Linux and clean Windows 10/11 x64 installer build/smoke test
 - [ ] Professional RTL caption styling and licensed font packaging
 - [ ] Face/player-aware reframing, long-form EDL application and advanced effects

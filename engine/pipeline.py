@@ -21,6 +21,9 @@ from engine.promo_render import render_promo
 from engine.quality import check_outputs
 from engine.output_planner import OUTPUT_TYPES, plan_four_outputs
 from engine.effects import make_effect_decision
+from engine.cover_design import generate_cover_candidates, render_cover_draft, score_cover_candidate
+from engine.publishing import build_platform_packages
+from engine.seo import generate_seo_proposals
 from engine.styles import build_style_system, resolve_font
 from engine.render import _keep_ranges, detect_silences, render_platform, render_without_silence
 from engine.timeline import Timeline
@@ -472,9 +475,57 @@ def process_video(
     }
     output_plan_path = destination / "four_output_plan.json"
     output_plan_path.write_text(json.dumps(output_plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    seo_proposals = generate_seo_proposals(
+        evidence_graph.transcript_segments, evidence_graph.scenes,
+    )
+    seo_plan_path = destination / "seo_plan.json"
+    seo_plan_path.write_text(json.dumps(seo_proposals.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+    cover_plan_path = destination / "cover_plan.json"
+    cover_plan: dict = {
+        "schema_version": 1,
+        "selected_cover": None,
+        "requires_user_approval": True,
+        "candidates": [],
+        "renderer_limitations": [
+            "Drafts use source frames and evidence-quoted text only.",
+            "This renderer does not remove backgrounds or detect/track subjects.",
+            "A human must select and approve a cover before publication.",
+        ],
+    }
+    try:
+        cover_candidates = generate_cover_candidates(
+            evidence_graph, count=3, font_ar=style_system.arabic_font,
+        )
+        for candidate in cover_candidates:
+            candidate.palette.update({
+                "background": style_system.palette["background"],
+                "text": style_system.caption_color,
+                "accent": style_system.palette["accent"],
+            })
+            draft_path = render_cover_draft(
+                candidate, output_dir=destination / "covers", video_path=source,
+                width=1280, height=720,
+            )
+            cover_plan["candidates"].append({
+                **candidate.to_dict(),
+                "weighted_score": score_cover_candidate(candidate),
+                "draft_path": str(draft_path.relative_to(destination)),
+                "draft_status": "rendered_unapproved",
+            })
+        if not cover_candidates:
+            warnings.append("cover_drafts_skipped:no transcript or scene evidence available")
+    except (RuntimeError, OSError, ValueError) as exc:
+        warnings.append(f"cover_draft_failed:{exc}; no cover was approved or selected")
+    cover_plan_path.write_text(json.dumps(cover_plan, ensure_ascii=False, indent=2), encoding="utf-8")
     quality = check_outputs(outputs, expected_dimensions)
     if not quality["ok"]:
         warnings.append("quality_gate_failed: one or more output files did not pass media validation")
+    package_platforms = [platform for platform in platforms if platform in outputs]
+    publish_packages = build_platform_packages(
+        destination, package_platforms, outputs,
+        seo_plan_path=seo_plan_path, cover_plan_path=cover_plan_path,
+        captions_path=platform_srt, quality_ok=bool(quality["ok"]),
+    )
     library = load_library(destination / "editorial_library.json")
     evidence_text = " ".join(str(row.get("text", "")) for row in transcript_rows)
     if scene_analysis:
@@ -531,6 +582,9 @@ def process_video(
         "scene_count": len(scene_analysis or []),
         "promo_plan": promo_plan,
         "four_output_plan": str(output_plan_path),
+        "seo_plan": str(seo_plan_path),
+        "cover_plan": str(cover_plan_path),
+        "publish_packages": publish_packages,
         "director_plan": str(director_plan_path) if director_plan_path else None,
         "director_render_decisions_applied": bool(director_output_plans),
         "director_longform_render_decisions_applied": False,
