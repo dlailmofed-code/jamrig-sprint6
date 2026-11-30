@@ -175,3 +175,32 @@ def test_model_manager_checks_registry_and_exact_disk_requirement_before_pull(mo
         ("space", 123456),
         ("pull", "qwen3-vl:4b"),
     ]
+
+
+def test_gui_exposes_visual_styles_and_allowlisted_effects():
+    settings = QSettings("AutoCutAI", "AutoCutAIStudio")
+    old_style = settings.value("visual_style")
+    old_effect = settings.value("visual_effect")
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    assert [window.visual_style_combo.itemData(i) for i in range(window.visual_style_combo.count())] == [
+        "default", "high_contrast", "cinematic"
+    ]
+    assert [window.visual_effect_combo.itemData(i) for i in range(window.visual_effect_combo.count())] == [
+        "none", "fade", "soft_grade"
+    ]
+    window.visual_style_combo.setCurrentIndex(1)
+    window.visual_effect_combo.setCurrentIndex(1)
+    window._save_settings()
+    assert settings.value("visual_style") == "high_contrast"
+    assert settings.value("visual_effect") == "fade"
+    window.close()
+    app.processEvents()
+    if old_style is None:
+        settings.remove("visual_style")
+    else:
+        settings.setValue("visual_style", old_style)
+    if old_effect is None:
+        settings.remove("visual_effect")
+    else:
+        settings.setValue("visual_effect", old_effect)

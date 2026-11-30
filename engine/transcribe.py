@@ -157,8 +157,9 @@ def write_overlay_srt(text: str, duration: float, path: str | Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     clean = normalize_caption_text(text).replace("\n", " ")[:100]
     if clean and duration > 0:
-        end = min(max(0.8, duration), 3.0)
-        content = f"1\n{_timestamp(0)} --> {_timestamp(end)}\n{clean}\n"
+        # Never extend an overlay beyond a short rendered clip.
+        end = min(duration, 3.0)
+        content = f"1\n{_timestamp(0)} --> {_timestamp(end)}\n{clean}\n" if end > 0 else ""
     else:
         content = ""
     target.write_text(content, encoding="utf-8")

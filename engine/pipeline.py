@@ -20,7 +20,10 @@ from engine.project_memory import ProjectMemory
 from engine.promo_render import render_promo
 from engine.quality import check_outputs
 from engine.output_planner import OUTPUT_TYPES, plan_four_outputs
+from engine.effects import make_effect_decision
+from engine.styles import build_style_system, resolve_font
 from engine.render import _keep_ranges, detect_silences, render_platform, render_without_silence
+from engine.timeline import Timeline
 from engine.understanding import analyze_video_scenes
 from engine.transcribe import transcribe_to_srt, write_clip_srt, write_kept_srt, write_overlay_srt
 from engine.translation import DEFAULT_TRANSLATION_MODEL, prepare_caption_rows, translate_segments, write_transcript_srt
@@ -98,6 +101,9 @@ def process_video(
     council_model: str = "deepseek-r1:8b",
     caption_review_file: str | None = None,
     dub_review_file: str | None = None,
+    visual_style: str = "default",
+    style_config: str | None = None,
+    visual_effect: str = "none",
 ) -> dict:
     def report_progress(value: int, stage: str) -> None:
         if progress_callback is not None:
@@ -112,6 +118,14 @@ def process_video(
         raise ValueError("dub_language must be none, ar, or en")
     if censor_sound not in CENSOR_SOUNDS:
         raise ValueError(f"censor_sound must be one of {', '.join(CENSOR_SOUNDS)}")
+    # Validate visual choices before analysis or rendering can create partial outputs.
+    style_config_data = None
+    if style_config:
+        style_config_data = json.loads(Path(style_config).expanduser().read_text(encoding="utf-8"))
+        if not isinstance(style_config_data, dict):
+            raise ValueError("--style-config must point to a JSON object")
+    build_style_system(visual_style, style_config_data)
+    default_effect = make_effect_decision(visual_effect)
     transcribe = transcribe or caption_language != "source" or dub_language != "none" or censor_sound != "none"
     for label, media_path in (("logo", logo_path), ("jingle", jingle_path)):
         if media_path and not Path(media_path).expanduser().is_file():
@@ -330,6 +344,16 @@ def process_video(
     if profile and profile.casefold() not in {"auto", "general"}:
         content_profiles = [profile, *content_profiles]
     preserve_gameplay_frame = any("gaming" in str(name).casefold() for name in content_profiles)
+    visual_category = profile if profile and profile.casefold() not in {"auto", "general"} else (
+        content_profiles[0] if content_profiles else None
+    )
+    style_system = build_style_system(visual_style, style_config_data, category=visual_category)
+    style_system.arabic_font, arabic_font_warning = resolve_font(style_system.arabic_font)
+    style_system.latin_font, latin_font_warning = resolve_font(style_system.latin_font)
+    style_system.validate()
+    for font_warning in (arabic_font_warning, latin_font_warning):
+        if font_warning and font_warning not in warnings:
+            warnings.append(font_warning)
     if director_output_plans:
         for index, output_type in enumerate(OUTPUT_TYPES[:3], start=1):
             plan = director_output_plans[output_type]
@@ -352,19 +376,37 @@ def process_video(
             write_clip_srt(caption_rows, plan["start"], plan["end"], captions_path)
             overlay_path = destination / f"{source.stem}.{output_type}.overlay.srt"
             write_overlay_srt(plan.get("overlay_text", ""), plan["end"] - plan["start"], overlay_path)
+            rendered_captions = bool(caption_rows and caption_render_allowed)
+            rendered_overlay = bool(overlay_path.read_text(encoding="utf-8").strip())
+            refs = plan.get("evidence_refs", [])
+            if not isinstance(refs, list):
+                refs = []
+            effect = make_effect_decision(visual_effect, evidence_refs=refs)
+            timeline = Timeline.for_single_source_clip(
+                project_id=source.stem, source_id=str(source), source_duration=info.duration_seconds,
+                start=plan["start"], end=plan["end"], evidence_refs=refs,
+                include_captions=rendered_captions, include_overlay=rendered_overlay,
+                preserve_full_frame=preserve_gameplay_frame,
+                effect_decisions=[effect.to_dict()],
+            )
+            timeline_path = timeline.write(destination / f"{source.stem}.{output_type}.timeline.json")
             target = destination / f"{source.stem}.{output_type}.mp4"
             render_promo(
                 render_source, target, plan["start"], plan["end"],
-                captions_path=captions_path if caption_rows and caption_render_allowed else None,
-                overlay_path=overlay_path if plan.get("overlay_text") else None,
+                captions_path=captions_path if rendered_captions else None,
+                overlay_path=overlay_path if rendered_overlay else None,
                 logo_path=logo_path,
                 jingle_path=jingle_path,
                 preserve_full_frame=preserve_gameplay_frame,
+                timeline=timeline,
+                style_system=style_system,
             )
             outputs[output_type] = str(target)
             expected_dimensions[output_type] = (1080, 1920)
             plan["path"] = str(target)
-            plan["captions_path"] = str(captions_path) if caption_rows else None
+            plan["captions_path"] = str(captions_path) if rendered_captions else None
+            plan["timeline_path"] = str(timeline_path)
+            plan["visual_style"] = style_system.style_id
             plan["captions_review_required"] = bool(caption_blockers)
             plan["branding"] = {"logo_enabled": bool(logo_path), "jingle_enabled": bool(jingle_path)}
             # Keep the older promo_01 alias for existing automation; it references the first real edit.
@@ -380,13 +422,24 @@ def process_video(
         for index, promo in enumerate(promo_plan, start=1):
             report_progress(82 + int(12 * (index - 1) / max(len(promo_plan), 1)), f"promo:{index}")
             target = destination / f"{source.stem}.promo_{index:02d}.mp4"
+            effect = make_effect_decision(visual_effect)
+            timeline = Timeline.for_single_source_clip(
+                project_id=source.stem, source_id=str(source), source_duration=info.duration_seconds,
+                start=promo["start"], end=promo["end"],
+                preserve_full_frame=preserve_gameplay_frame,
+                effect_decisions=[effect.to_dict()],
+            )
+            timeline_path = timeline.write(destination / f"{source.stem}.promo_{index:02d}.timeline.json")
             render_promo(
                 render_source, target, promo["start"], promo["end"],
                 logo_path=logo_path, jingle_path=jingle_path,
                 preserve_full_frame=preserve_gameplay_frame,
+                timeline=timeline,
+                style_system=style_system,
             )
             outputs[f"promo_{index:02d}"] = str(target)
             expected_dimensions[f"promo_{index:02d}"] = (1080, 1920)
+            promo["timeline_path"] = str(timeline_path)
 
     full_original = destination / f"{source.stem}.full_original{source.suffix or '.mp4'}"
     _copy_full_original(source, full_original)
@@ -483,6 +536,8 @@ def process_video(
         "director_longform_render_decisions_applied": False,
         "outputs": outputs,
         "branding": output_plan["branding"],
+        "visual_style": style_system.style_id,
+        "visual_effect": visual_effect,
         "quality": quality,
         "brain_report": str(brain_json),
         "brain_report_html": str(brain_html),

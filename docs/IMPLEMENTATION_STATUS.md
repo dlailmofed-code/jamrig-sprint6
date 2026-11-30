@@ -46,6 +46,17 @@
 - Validation in this Linux sandbox: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` — 99 passed; `python3 -m compileall -q app core engine tests` passed; `python3 -m app.cli process --help` exposes both review-file flags; `git diff --check` passed. A separate temporary FFmpeg/libass render of Arabic text using the installed Noto Sans Arabic font produced a readable 640x360 sample frame. This was a minimal renderer smoke test, not a visual test of JAMRIG's full pipeline, actual footage, Windows fonts, or an installed Windows SAPI voice.
 - Limits: caption/dub review is file-based in the CLI/API; no GUI review editor is wired. The pipeline's built-in caption styles are not yet a complete Arabic typography/safe-area system, and no licensed font is bundled or verified for Windows. There is no speaker diarization or source separation; no Windows, RTX, local translation-model, or actual dubbing run was performed.
 
+## Sprint 5 — Timeline and Visuals (implementation in this branch)
+
+- Added typed Timeline, track, clip, and reversible edit-command contracts with source-bound, duration, speed, crop, and evidence-reference validation, plus JSON Schema contracts.
+- Hook, Promo, and Story short outputs now receive matching single-source Timeline metadata. The FFmpeg renderer checks the Timeline range, track count, speed, caption/overlay sidecar durations, and rejects unsupported tracks/transitions/crop parameters rather than silently accepting them. It is intentionally not a multi-clip renderer or interactive Timeline editor.
+- Added `default`, `high_contrast`, and `cinematic` visual styles; contrast checks, safe margins, font-family validation/fallback reporting, category accents, and logo placement options. Added optional allowlisted `fade` and `soft_grade`; raw user-supplied FFmpeg filter strings are not accepted.
+- Added `--visual-style`, `--style-config`, and `--visual-effect` CLI/GUI choices. Overlay SRT duration is capped to both three seconds and the actual source clip duration. Translated caption output continues to use the existing approval gate; no Sprint 5 bypass is intended.
+- Full Original remains copied directly from source and is not passed through the short renderer or Sprint 5 effects. The Sprint 5 attachment document is not part of the repository; the tracked historical `docs/AI_HANDOFF_AR.pdf` is untouched.
+- Linux validation: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` — 121 passed; `python3 -m compileall -q app core engine tests`, `python3 -m app.cli process --help`, all JSON Schema checks, example-config JSON parsing, and `git diff --check` passed.
+- FFmpeg smoke test: a synthetic 4-second source rendered through the Timeline path with Arabic captions, an Arabic overlay, high-contrast style, `fit_blur`, and allowlisted fade. FFprobe reported 4.000 s, H.264/yuv420p video at 320x568, and AAC audio; a frame was visually checked with installed Noto Sans Arabic. This does not verify JAMRIG against production footage or a Windows font stack.
+- The remote branch was at zero ahead/behind immediately before the local Sprint 5 commit. The commit is ready locally, but GitHub rejected the push with HTTP 403 (permission denied); the remote branch was not changed. Windows packaging, GPU/RTX, Windows SAPI, and clean Windows installation have not been tested in this Linux sandbox.
+
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.

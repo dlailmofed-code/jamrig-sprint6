@@ -75,6 +75,14 @@ TEXT = {
         "settings_group": "إعدادات المعالجة",
         "platforms": "منصات الإخراج",
         "resolution": "الدقة",
+        "visual_style": "نمط المخرجات القصيرة",
+        "style_default": "افتراضي",
+        "style_high_contrast": "تباين عالٍ",
+        "style_cinematic": "سينمائي",
+        "visual_effect": "مؤثر بصري للمقاطع القصيرة",
+        "effect_none": "بدون مؤثر",
+        "effect_fade": "تلاشي دخول/خروج",
+        "effect_soft_grade": "معالجة لونية خفيفة",
         "extras_group": "خيارات اختيارية",
         "transcribe": "تفريغ الكلام وترجمته على الشاشة بلغة المتحدث (تلقائي: عربي/إنجليزي/مختلط)",
         "caption_language": "لغة النص الظاهر",
@@ -173,6 +181,14 @@ TEXT = {
         "settings_group": "Processing settings",
         "platforms": "Export platforms",
         "resolution": "Resolution",
+        "visual_style": "Short-edit style",
+        "style_default": "Default",
+        "style_high_contrast": "High contrast",
+        "style_cinematic": "Cinematic",
+        "visual_effect": "Short-edit visual effect",
+        "effect_none": "No effect",
+        "effect_fade": "Fade in/out",
+        "effect_soft_grade": "Soft color grade",
         "extras_group": "Optional features",
         "transcribe": "Transcribe and caption in the detected spoken language (Arabic/English/mixed)",
         "caption_language": "On-screen caption language",
@@ -267,7 +283,8 @@ class ProcessingWorker(QObject):
                  vision_url: str, vision_model: str, language: str,
                  logo_path: str | None = None, jingle_path: str | None = None,
                  caption_language: str = "source", dub_language: str = "none",
-                 censor_sound: str = "none", censor_words: list[str] | None = None):
+                 censor_sound: str = "none", censor_words: list[str] | None = None,
+                 visual_style: str = "default", visual_effect: str = "none"):
         super().__init__()
         self.args = (input_path, output_dir, platforms, resolution, transcribe,
                      analyze_scenes, shorts_count, vision_url, vision_model)
@@ -279,6 +296,8 @@ class ProcessingWorker(QObject):
         self.dub_language = dub_language
         self.censor_sound = censor_sound
         self.censor_words = censor_words
+        self.visual_style = visual_style
+        self.visual_effect = visual_effect
 
     @Slot()
     def run(self) -> None:
@@ -319,6 +338,7 @@ class ProcessingWorker(QObject):
                 logo_path=self.logo_path, jingle_path=self.jingle_path,
                 caption_language=self.caption_language, dub_language=self.dub_language,
                 censor_sound=self.censor_sound, censor_words=self.censor_words,
+                visual_style=self.visual_style, visual_effect=self.visual_effect,
             )
             self.succeeded.emit(report)
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
@@ -635,6 +655,16 @@ class MainWindow(QMainWindow):
         self.resolution_combo = QComboBox()
         self.resolution_combo.addItems(["1080p", "2K", "4K"])
         settings_layout.addRow(self.resolution_label, self.resolution_combo)
+        self.visual_style_label = QLabel()
+        self.visual_style_combo = QComboBox()
+        for label, value in (("", "default"), ("", "high_contrast"), ("", "cinematic")):
+            self.visual_style_combo.addItem(label, value)
+        settings_layout.addRow(self.visual_style_label, self.visual_style_combo)
+        self.visual_effect_label = QLabel()
+        self.visual_effect_combo = QComboBox()
+        for label, value in (("", "none"), ("", "fade"), ("", "soft_grade")):
+            self.visual_effect_combo.addItem(label, value)
+        settings_layout.addRow(self.visual_effect_label, self.visual_effect_combo)
         root_layout.addWidget(settings_card)
 
         extras_card = self._card()
@@ -820,6 +850,12 @@ class MainWindow(QMainWindow):
         self.output_browse.setText(text["browse_folder"])
         self.platform_label.setText(text["platforms"])
         self.resolution_label.setText(text["resolution"])
+        self.visual_style_label.setText(text["visual_style"])
+        for index, key in enumerate(("style_default", "style_high_contrast", "style_cinematic")):
+            self.visual_style_combo.setItemText(index, text[key])
+        self.visual_effect_label.setText(text["visual_effect"])
+        for index, key in enumerate(("effect_none", "effect_fade", "effect_soft_grade")):
+            self.visual_effect_combo.setItemText(index, text[key])
         self.transcribe_check.setText(text["transcribe"])
         self.caption_label.setText(text["caption_language"])
         for index, key in enumerate(("caption_source", "caption_ar", "caption_en", "caption_bilingual")):
@@ -878,6 +914,12 @@ class MainWindow(QMainWindow):
         index = self.resolution_combo.findText(resolution, Qt.MatchFlag.MatchFixedString)
         if index >= 0:
             self.resolution_combo.setCurrentIndex(index)
+        visual_style = self.settings_store.value("visual_style", "default")
+        style_index = self.visual_style_combo.findData(visual_style)
+        self.visual_style_combo.setCurrentIndex(max(0, style_index))
+        visual_effect = self.settings_store.value("visual_effect", "none")
+        effect_index = self.visual_effect_combo.findData(visual_effect)
+        self.visual_effect_combo.setCurrentIndex(max(0, effect_index))
 
     def _save_settings(self) -> None:
         self.settings_store.setValue("language", self.language)
@@ -891,6 +933,8 @@ class MainWindow(QMainWindow):
         self.settings_store.setValue("censor_sound", self.censor_combo.currentData())
         self.settings_store.setValue("censor_words", self.censor_words_edit.text().strip())
         self.settings_store.setValue("resolution", self.resolution_combo.currentText())
+        self.settings_store.setValue("visual_style", self.visual_style_combo.currentData())
+        self.settings_store.setValue("visual_effect", self.visual_effect_combo.currentData())
 
     def _speech_options_changed(self, *_args) -> None:
         needs_transcript = self.caption_combo.currentData() != "source" or self.dub_combo.currentData() != "none"
@@ -1085,7 +1129,13 @@ class MainWindow(QMainWindow):
             expected_outputs.extend([
                 output / "director_plan.json",
                 *(output / f"{source.stem}.{name}.mp4" for name in ("promo_hook", "promo", "story")),
+                *(output / f"{source.stem}.{name}.timeline.json" for name in ("promo_hook", "promo", "story")),
             ])
+        elif self.scenes_check.isChecked():
+            expected_outputs.extend(
+                output / f"{source.stem}.promo_{index:02d}.timeline.json"
+                for index in range(1, self.shorts_spin.value() + 1)
+            )
         existing = [path for path in expected_outputs if path.exists()]
         if existing:
             answer = QMessageBox.question(
@@ -1116,6 +1166,7 @@ class MainWindow(QMainWindow):
             self.jingle_edit.text().strip() if self.jingle_check.isChecked() else None,
             caption_language, dub_language, censor_sound,
             censor_words if censor_sound != "none" else None,
+            self.visual_style_combo.currentData(), self.visual_effect_combo.currentData(),
         )
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.run)
