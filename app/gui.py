@@ -1227,6 +1227,14 @@ FIRST_RUN_STAGE_LABELS = {
 }
 
 
+def _format_transfer_bytes(value: int) -> str:
+    amount = float(max(0, value))
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if amount < 1024 or unit == "TiB":
+            return f"{amount:.1f} {unit}"
+        amount /= 1024
+
+
 class FirstRunSetupWorker(QObject):
     progress = Signal(str, str, object, object)
     succeeded = Signal()
@@ -1342,7 +1350,17 @@ class FirstRunSetupDialog(QDialog):
             percent = max(0, min(100, int(done * 100 / size)))
             bar.setRange(0, 100)
             bar.setValue(percent)
-            state.setText(f"{status} — {percent}%")
+            if stage == "whisper" and size >= 1024 * 1024:
+                downloaded_text = _format_transfer_bytes(done)
+                total_text = _format_transfer_bytes(size)
+                remaining_text = _format_transfer_bytes(max(0, size - done))
+                if self.language == "ar":
+                    detail = f"تم تنزيل {downloaded_text} من {total_text} — متبقي {remaining_text}"
+                else:
+                    detail = f"{downloaded_text} of {total_text} downloaded — {remaining_text} remaining"
+                state.setText(f"{status} — {percent}% · {detail}")
+            else:
+                state.setText(f"{status} — {percent}%")
         elif status in {"complete", "running", "ready"} or "verified" in status or "already installed" in status:
             bar.setRange(0, 100)
             bar.setValue(100)

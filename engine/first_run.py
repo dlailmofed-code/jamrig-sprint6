@@ -467,19 +467,47 @@ def _snapshot_download(
     except ImportError as exc:
         raise SetupError("huggingface_hub is missing from this JAMRIG build") from exc
 
+    expected_total = sum(max(0, int(size)) for size in file_sizes.values())
+    downloaded_by_file: dict[str, int] = {}
+    if not force_download:
+        for name, expected_size in file_sizes.items():
+            path = destination / name
+            try:
+                if path.is_file() and path.stat().st_size == expected_size:
+                    downloaded_by_file[name] = expected_size
+            except OSError:
+                continue
+
     class ProgressTqdm(hf_tqdm):
         def __init__(self, *args, **kwargs):
             self._desc = str(kwargs.get("desc", "Whisper"))
-            self._total = kwargs.get("total")
             super().__init__(*args, **kwargs)
+            self._filename = next(
+                (name for name in file_sizes if name.casefold() in self._desc.casefold()),
+                None,
+            )
 
         def update(self, n=1):
             result = super().update(n)
-            if self._total:
-                report("whisper", self._desc, int(self.n), int(self._total))
+            if self._filename:
+                expected_size = int(file_sizes[self._filename])
+                downloaded_by_file[self._filename] = min(expected_size, max(0, int(self.n)))
+                completed = sum(downloaded_by_file.values())
+                report(
+                    "whisper",
+                    f"Downloading {self._filename}",
+                    completed,
+                    expected_total,
+                )
             return result
 
     destination.mkdir(parents=True, exist_ok=True)
+    report(
+        "whisper",
+        "Downloading local Whisper weights",
+        sum(downloaded_by_file.values()),
+        expected_total,
+    )
     try:
         result = snapshot_download(
             repo_id=WHISPER_MODEL_REPO,
@@ -491,6 +519,7 @@ def _snapshot_download(
         )
     except Exception as exc:
         raise SetupError(f"Whisper download failed or was interrupted: {exc}") from exc
+    report("whisper", "Whisper weights downloaded", expected_total, expected_total)
     return Path(result)
 
 

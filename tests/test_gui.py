@@ -108,6 +108,7 @@ def test_first_run_setup_runs_off_gui_thread_and_reports_progress(monkeypatch):
         calls.append(QThread.currentThread() != app.thread())
         if len(calls) == 1:
             report("deepseek", "pulling model", 25, 100)
+            report("whisper", "Downloading model.bin", 512 * 1024**2, 2 * 1024**3)
             raise RuntimeError("simulated retryable failure")
         report("verification", "complete", 100, 100)
 
@@ -125,6 +126,10 @@ def test_first_run_setup_runs_off_gui_thread_and_reports_progress(monkeypatch):
 
     assert calls == [True]
     assert dialog.stage_rows["deepseek"][1].value() == 25
+    whisper_state = dialog.stage_rows["whisper"][0].text()
+    assert dialog.stage_rows["whisper"][1].value() == 25
+    assert "512.0 MiB of 2.0 GiB downloaded" in whisper_state
+    assert "1.5 GiB remaining" in whisper_state
     assert "simulated retryable failure" in dialog.error_label.text()
     assert dialog.retry_button.isVisible()
 

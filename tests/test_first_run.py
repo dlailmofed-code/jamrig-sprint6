@@ -91,6 +91,43 @@ def test_whisper_weights_require_all_core_files(tmp_path):
     assert setup.has_whisper_weights(tmp_path) is True
 
 
+def test_whisper_download_reports_aggregate_bytes_across_required_files(monkeypatch, tmp_path):
+    from types import ModuleType
+
+    class FakeTqdm:
+        def __init__(self, *args, **kwargs):
+            self.desc = kwargs.get("desc", "")
+            self.total = kwargs.get("total")
+            self.n = 0
+
+        def update(self, amount=1):
+            self.n += amount
+
+    def fake_snapshot_download(**kwargs):
+        progress_type = kwargs["tqdm_class"]
+        progress_type(total=100, desc="model.bin").update(50)
+        progress_type(total=10, desc="config.json").update(10)
+        return str(tmp_path)
+
+    hub = ModuleType("huggingface_hub")
+    hub.snapshot_download = fake_snapshot_download
+    hub_utils = ModuleType("huggingface_hub.utils")
+    hub_utils.tqdm = FakeTqdm
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", hub_utils)
+    reports = []
+
+    result = setup._snapshot_download(
+        tmp_path,
+        report=lambda *event: reports.append(event),
+        file_sizes={"model.bin": 100, "config.json": 10},
+    )
+
+    assert result == tmp_path
+    byte_reports = [(event[2], event[3]) for event in reports if event[3] == 110]
+    assert byte_reports == [(0, 110), (50, 110), (60, 110), (110, 110)]
+
+
 def test_whisper_hub_metadata_is_limited_to_required_local_model_files(monkeypatch):
     siblings = [
         SimpleNamespace(rfilename=name, size=size)
