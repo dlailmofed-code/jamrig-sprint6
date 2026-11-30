@@ -65,6 +65,7 @@
 - Added JSON schemas for Cover Candidate, Cover Plan, SEO proposals and platform package manifests. Focused validation: 24 tests across Cover Studio, SEO, publishing and pipeline smoke tests passed; full suite: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` — 144 passed. `compileall`, CLI `process --help`, all schema JSON parsing/Draft 2020-12 meta-schema checks, and `git diff --check` passed.
 - FFmpeg smoke test generated a 2-second synthetic source and rendered three 1280×720 Arabic PNG draft covers through actual frame extraction and Pillow RAQM; outputs opened as PNG and all remained unapproved. This checks the cover rendering path, not visual quality on production footage.
 - Scope limits: this is a pipeline/API foundation, not an interactive Cover Studio or SEO approval GUI. The renderer overlays text and panels but does not remove backgrounds, detect/track subjects, or select an optimal frame. SEO is evidence-extractive rather than platform-adapted. Empty evidence produces no proposals/drafts and publishing remains blocked. A generated test-cover from real production footage and Windows packaging/font verification remain untested.
+- GitHub: Sprint 5 commit `a394218` and Sprint 6 commit `9851e92` were pushed to `dlailmofed-code/jamrig-sprint6` on `autocut-ai-studio`. PR #1 to `jamspound/jamrig:autocut-ai-studio` is open for review. The upstream repository remains read-only for this account; use the `sprint6fork` remote for follow-up pushes.
 
 ## Beta limitations and next gates
 
