@@ -10,6 +10,7 @@ from engine.director import build_director_plan
 from engine.dubbing import render_dubbed_source, synthesize_segments
 from engine.brain_report import build_brain_report, write_brain_report
 from engine.creative_profiles import detect_profiles
+from core.evidence import attach_plan_evidence_refs, build_evidence_graph, write_evidence_graph, write_evidence_html
 from engine.library import infer_categories, load_library
 from engine.media import probe_media, write_manifest
 from engine.project_memory import ProjectMemory
@@ -222,6 +223,12 @@ def process_video(
                 warnings.append("vision_model_unload_unconfirmed: check GPU memory before continuing")
         except (RuntimeError, OSError, ValueError) as exc:
             warnings.append(f"scene_analysis_failed:{exc}")
+    evidence_graph = build_evidence_graph(
+        getattr(info, "__dict__", {"path": str(source), "duration_seconds": info.duration_seconds}),
+        transcript_rows, scene_analysis or [],
+    )
+    evidence_path = write_evidence_graph(evidence_graph, destination / "evidence.json")
+    evidence_html = write_evidence_html(evidence_graph, destination / "Evidence_Lab.html")
     director_plan = None
     director_plan_path = None
     if use_director:
@@ -241,6 +248,7 @@ def process_video(
                     speech_language=language,
                     profile=profile,
                 )
+                attach_plan_evidence_refs(director_plan, evidence_graph)
                 director_plan["model"] = director_model
                 director_plan_path = destination / "director_plan.json"
                 director_plan_path.write_text(
@@ -331,6 +339,7 @@ def process_video(
         director_plans=director_output_plans,
         full_original_path=str(full_original),
     )
+    attach_plan_evidence_refs(output_plan, evidence_graph)
     for output_type in OUTPUT_TYPES[:3]:
         if output_type in outputs and output_type in output_plan["outputs"]:
             output_plan["outputs"][output_type]["path"] = outputs[output_type]
@@ -364,6 +373,17 @@ def process_video(
         warnings=warnings,
         library_version=int(library.get("version", 1)),
         creative_plan=output_plan,
+        evidence_summary={
+            "status": "ready",
+            "graph_path": str(evidence_path),
+            "html_path": str(evidence_html),
+            "transcript_hash": evidence_graph.transcript_hash,
+            "scene_hash": evidence_graph.scene_hash,
+            "graph_hash": evidence_graph.graph_hash,
+            "transcript_references": len(evidence_graph.transcript_segments),
+            "scene_references": len(evidence_graph.scenes),
+            "summary": f"{len(evidence_graph.transcript_segments)} transcript segments and {len(evidence_graph.scenes)} scenes; evidence links are temporal references, not approvals.",
+        },
     )
     brain["content_category"] = infer_categories(evidence_text, library)
     brain_json, brain_html = write_brain_report(brain, destination)
@@ -407,6 +427,8 @@ def process_video(
         "editorial_library": str(destination / "editorial_library.json"),
         "project_memory": str(destination / "jamrig_memory.sqlite3"),
         "warnings": warnings,
+        "evidence_graph": str(evidence_path),
+        "evidence_lab": str(evidence_html),
     }
     (destination / "processing_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     report_progress(100, "complete")

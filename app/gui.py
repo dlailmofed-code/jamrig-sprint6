@@ -1067,6 +1067,8 @@ class MainWindow(QMainWindow):
             output / f"{source.stem}.full_original{source.suffix or '.mp4'}",
             output / "processing_manifest.json",
             output / "processing_report.json",
+            output / "evidence.json",
+            output / "Evidence_Lab.html",
         ]
         expected_outputs.extend(output / f"{source.stem}.{platform}.mp4" for platform in platforms)
         if self.transcribe_check.isChecked():

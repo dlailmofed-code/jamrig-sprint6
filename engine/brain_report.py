@@ -17,6 +17,7 @@ def build_brain_report(
     warnings: list[str],
     library_version: int = 1,
     creative_plan: dict[str, Any] | None = None,
+    evidence_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     text = " ".join(str(row.get("text", "")) for row in transcript)
     return {
@@ -42,6 +43,7 @@ def build_brain_report(
         },
         "outputs": {name: {"path": path, "status": "completed"} for name, path in outputs.items()},
         "creative_director": creative_plan or {"status": "not_run"},
+        "evidence": evidence_summary or {"status": "not_available"},
         "quality_control": quality,
         "recommendations": ["Review vertical framing before publication", "Review captions for Arabic RTL presentation"],
         "warnings": warnings,
@@ -57,6 +59,12 @@ def write_brain_report(report: dict[str, Any], output_dir: str | Path) -> tuple[
     rows = []
     for name, item in report.get("outputs", {}).items():
         rows.append(f"<tr><td>{html.escape(name)}</td><td>{html.escape(str(item.get('status')))}</td><td>{html.escape(str(item.get('path')))}</td></tr>")
-    html_doc = """<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><title>Jamrig Brain Report</title><body><h1>Jamrig Brain Report</h1><p>Schema version: %s</p><table border=\"1\"><tr><th>Output</th><th>Status</th><th>Path</th></tr>%s</table><pre>%s</pre></body></html>""" % (html.escape(str(report.get("schema_version"))), "".join(rows), html.escape(json.dumps(report, ensure_ascii=False, indent=2)))
+    evidence = report.get("evidence") if isinstance(report.get("evidence"), dict) else {}
+    evidence_section = (
+        "<section><h2>Evidence Graph</h2><p>" + html.escape(str(evidence.get("summary", ""))) + "</p>"
+        + (f'<p><a href="{html.escape(str(evidence.get("html_path")), quote=True)}">Open Evidence Lab</a></p>' if evidence.get("html_path") else "")
+        + "</section>"
+    )
+    html_doc = """<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><title>Jamrig Brain Report</title><body><h1>Jamrig Brain Report</h1><p>Schema version: %s</p>%s<table border=\"1\"><tr><th>Output</th><th>Status</th><th>Path</th></tr>%s</table><pre>%s</pre></body></html>""" % (html.escape(str(report.get("schema_version"))), evidence_section, "".join(rows), html.escape(json.dumps(report, ensure_ascii=False, indent=2)))
     html_path.write_text(html_doc, encoding="utf-8")
     return json_path, html_path

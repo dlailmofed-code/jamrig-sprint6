@@ -73,6 +73,7 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
     plan_path = Path(report["director_plan"])
     saved_plan = json.loads(plan_path.read_text(encoding="utf-8"))
     output_plan = json.loads(Path(report["four_output_plan"]).read_text(encoding="utf-8"))
+    evidence = json.loads(Path(report["evidence_graph"]).read_text(encoding="utf-8"))
 
     assert plan_path.name == "director_plan.json"
     assert saved_plan["story_summary"] == "A concise gaming demonstration."
@@ -84,3 +85,7 @@ def test_pipeline_renders_independent_director_edits_and_exact_full_original(tmp
     assert Path(report["outputs"]["story"]).is_file()
     assert Path(report["outputs"]["full_original"]).read_bytes() == source.read_bytes()
     assert output_plan["outputs"]["promo"]["status"] == "rendered"
+    assert Path(report["evidence_lab"]).is_file()
+    assert evidence["graph_hash"] == saved_plan["evidence_hash"]
+    assert saved_plan["output_plans"]["promo"]["evidence_refs"] == [evidence["scenes"][0]["ref_id"]]
+    assert output_plan["outputs"]["promo"]["evidence_refs"] == [evidence["scenes"][0]["ref_id"]]

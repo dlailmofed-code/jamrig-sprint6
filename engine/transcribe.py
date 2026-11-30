@@ -78,6 +78,7 @@ def transcribe_to_srt(
     js = out / f"{stem}.transcript.json"
     srt.write_text("\n".join(srt_lines), encoding="utf-8")
     transcript_data = {
+        "schema_version": 1,
         "language": getattr(info, "language", None) or "unknown",
         "language_probability": getattr(info, "language_probability", None),
         "duration": info.duration,

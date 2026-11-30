@@ -23,6 +23,13 @@
 - Hugging Face progress now uses a non-null quiet stream instead of relying on `sys.stderr`, while GUI progress continues through the callback.
 - These primitives are not yet wired through every pipeline stage or exposed as a complete Maintenance Center. Windows packaging and clean-install validation remain unverified.
 
+## Evidence foundation
+
+- Added `core/evidence.py` with a typed, validated Evidence Graph, separate transcript/scene fingerprints plus a whole-graph hash, time-range lookup, evidence IDs and stale-plan detection.
+- Added JSON Schemas for Evidence Graph, transcript segments and scenes. New transcript output includes `schema_version: 1` while retaining existing fields.
+- The processing pipeline writes `evidence.json` and a self-contained Arabic/RTL `Evidence_Lab.html`; output plans carry overlapping evidence IDs and the transcript hash. The Brain Report links to the Evidence Lab.
+- Evidence IDs indicate temporal/source traceability only; they do not certify that a claim is true or a decision is approved. The report can display available records of all schema categories, but speaker diarization, OCR/visual-text extraction, claims/topics and human decision/debate UI remain future work.
+
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jamrig.local/schemas/scene.schema.json",
+  "title": "JAMRIG Scene Analysis",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["index", "start", "end"],
+    "properties": {
+      "index": {"type": "integer", "minimum": 0},
+      "start": {"type": "number", "minimum": 0},
+      "end": {"type": "number", "exclusiveMinimum": 0},
+      "frame_path": {"type": ["string", "null"]},
+      "visual": {
+        "type": ["object", "null"],
+        "properties": {
+          "source": {"type": "string"},
+          "summary": {"type": "string"},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+        },
+        "additionalProperties": true
+      }
+    },
+    "additionalProperties": true
+  }
+}
