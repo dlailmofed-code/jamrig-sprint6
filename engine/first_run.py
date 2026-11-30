@@ -28,6 +28,10 @@ REGISTRY_URL = "https://registry.ollama.ai"
 HF_URL = "https://huggingface.co"
 SAFETY_RESERVE_BYTES = 2 * 1024**3
 OLLAMA_MIN_INSTALL_BYTES = 4 * 1024**3
+WHISPER_DOWNLOAD_ATTEMPTS = 4
+WHISPER_DOWNLOAD_RETRY_DELAYS = (2, 5, 10)
+HF_DOWNLOAD_TIMEOUT_SECONDS = 90
+os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", str(HF_DOWNLOAD_TIMEOUT_SECONDS))
 MODEL_SETUP_STAGES = {
     "deepseek-r1:8b": "deepseek",
     "qwen3-vl:4b": "vision",
@@ -236,6 +240,9 @@ def ollama_manifest_layers(name: str) -> list[tuple[str, int]]:
 
 def whisper_repository_file_sizes(repo_id: str = WHISPER_MODEL_REPO) -> dict[str, int]:
     """Read file sizes from the Hugging Face Hub API; never substitute catalog guesses."""
+    # Metadata is fetched before snapshot_download, so configure Hub's HTTP read
+    # timeout before its first import in the normal first-run sequence.
+    os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", str(HF_DOWNLOAD_TIMEOUT_SECONDS))
     try:
         from huggingface_hub import HfApi
     except ImportError as exc:
@@ -461,6 +468,8 @@ def _snapshot_download(
     file_sizes: dict[str, int],
     force_download: bool = False,
 ) -> Path:
+    # Hugging Face reads this environment-backed setting during import.
+    os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", str(HF_DOWNLOAD_TIMEOUT_SECONDS))
     try:
         from huggingface_hub import snapshot_download
         from huggingface_hub.utils import tqdm as hf_tqdm
@@ -508,17 +517,57 @@ def _snapshot_download(
         sum(downloaded_by_file.values()),
         expected_total,
     )
-    try:
-        result = snapshot_download(
-            repo_id=WHISPER_MODEL_REPO,
-            repo_type="model",
-            local_dir=str(destination),
-            allow_patterns=list(file_sizes),
-            force_download=force_download,
-            tqdm_class=ProgressTqdm,
-        )
-    except Exception as exc:
-        raise SetupError(f"Whisper download failed or was interrupted: {exc}") from exc
+    last_error: Exception | None = None
+    for attempt in range(1, WHISPER_DOWNLOAD_ATTEMPTS + 1):
+        try:
+            result = snapshot_download(
+                repo_id=WHISPER_MODEL_REPO,
+                repo_type="model",
+                local_dir=str(destination),
+                allow_patterns=list(file_sizes),
+                # Force a clean repair only on the first attempt. Later attempts
+                # reuse Hub's partial-download state and resume interrupted files.
+                force_download=force_download and attempt == 1,
+                etag_timeout=HF_DOWNLOAD_TIMEOUT_SECONDS,
+                max_workers=2,
+                tqdm_class=ProgressTqdm,
+            )
+            break
+        except Exception as exc:
+            last_error = exc
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            retryable_http = status_code in {408, 425, 429} or (
+                isinstance(status_code, int) and status_code >= 500
+            )
+            if status_code is not None and not retryable_http:
+                raise SetupError(f"Whisper download was rejected by Hugging Face (HTTP {status_code}): {exc}") from exc
+            try:
+                from requests.exceptions import ConnectionError as RequestsConnectionError
+                from requests.exceptions import Timeout as RequestsTimeout
+            except ImportError:
+                RequestsConnectionError = ConnectionError
+                RequestsTimeout = TimeoutError
+            retryable_network = isinstance(
+                exc,
+                (ConnectionError, TimeoutError, urllib.error.URLError, RequestsConnectionError, RequestsTimeout),
+            )
+            if status_code is None and not retryable_network:
+                raise SetupError(f"Whisper download failed without retrying a non-network error: {exc}") from exc
+            if attempt >= WHISPER_DOWNLOAD_ATTEMPTS:
+                raise SetupError(
+                    f"Whisper download failed after {attempt} attempts; partial files are preserved for retry: {exc}"
+                ) from exc
+            delay = WHISPER_DOWNLOAD_RETRY_DELAYS[min(attempt - 1, len(WHISPER_DOWNLOAD_RETRY_DELAYS) - 1)]
+            report(
+                "whisper",
+                f"Temporary download error; resuming automatically ({attempt}/{WHISPER_DOWNLOAD_ATTEMPTS}) in {delay}s: {exc}",
+                sum(downloaded_by_file.values()),
+                expected_total,
+            )
+            time.sleep(delay)
+    else:
+        raise SetupError(f"Whisper download failed: {last_error}") from last_error
     report("whisper", "Whisper weights downloaded", expected_total, expected_total)
     return Path(result)
 

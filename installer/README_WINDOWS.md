@@ -11,7 +11,7 @@ It then downloads and verifies these required local models:
 - `qwen2.5:3b` for translation and language tasks.
 - Whisper `large-v3-turbo` weights in the CTranslate2 format.
 
-The studio does not open and the installer does not report successful completion unless the API lists the three required Ollama tags, all four required Whisper files match their stored SHA-256 fingerprints, and `faster-whisper` loads the model from its local path. If a download is interrupted, restart JAMRIG setup and retry; Ollama and Hugging Face Hub retain resumable download state. Completed models are detected and are not pulled again. A missing, incomplete, or hash-mismatched Whisper file causes setup to repair the local weights instead of allowing a first-transcription download.
+The studio does not open and the installer does not report successful completion unless the API lists the three required Ollama tags, all four required Whisper files match their stored SHA-256 fingerprints, and `faster-whisper` loads the model from its local path. Whisper downloads use a longer network timeout and automatically retry transient interruptions up to four times, resuming partial files. Permanent HTTP errors are shown immediately; if transient failures persist, the setup dialog reports the final error and offers a retry. Completed models are detected and are not pulled again. A missing, incomplete, or hash-mismatched Whisper file causes setup to repair the local weights instead of allowing a first-transcription download.
 
 The Whisper model is stored at `%LOCALAPPDATA%\jamrig\models\whisper\large-v3-turbo`. Ollama uses its actual `OLLAMA_MODELS` environment setting, or its per-user default under `%USERPROFILE%\.ollama\models`. Existing user data is not removed automatically.
 
@@ -30,7 +30,7 @@ On Windows 10/11 x64, install Python 3.11 x64 and Inno Setup 6. Then run PowerSh
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-$env:JAMRIG_VERSION = "0.5.0-beta4"
+$env:JAMRIG_VERSION = "0.5.0-beta5"
 .\installer\build_windows.ps1
 ```
 

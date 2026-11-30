@@ -128,7 +128,124 @@ def test_whisper_download_reports_aggregate_bytes_across_required_files(monkeypa
     assert byte_reports == [(0, 110), (50, 110), (60, 110), (110, 110)]
 
 
+def test_whisper_download_retries_network_failure_without_forcing_a_fresh_download(monkeypatch, tmp_path):
+    from types import ModuleType
+
+    class FakeTqdm:
+        def __init__(self, *args, **kwargs):
+            self.desc = kwargs.get("desc", "")
+            self.n = 0
+
+        def update(self, amount=1):
+            self.n += amount
+
+    calls = []
+
+    def fake_snapshot_download(**kwargs):
+        calls.append(kwargs)
+        assert kwargs["max_workers"] == 2
+        assert kwargs["etag_timeout"] == setup.HF_DOWNLOAD_TIMEOUT_SECONDS
+        if len(calls) == 1:
+            raise ConnectionError("temporary network interruption")
+        return str(tmp_path)
+
+    hub = ModuleType("huggingface_hub")
+    hub.snapshot_download = fake_snapshot_download
+    hub_utils = ModuleType("huggingface_hub.utils")
+    hub_utils.tqdm = FakeTqdm
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", hub_utils)
+    monkeypatch.setattr(setup.time, "sleep", lambda _seconds: None)
+    reports = []
+
+    result = setup._snapshot_download(
+        tmp_path,
+        report=lambda *event: reports.append(event),
+        file_sizes={"model.bin": 100},
+        force_download=True,
+    )
+
+    assert result == tmp_path
+    assert len(calls) == 2
+    assert calls[0]["force_download"] is True
+    assert calls[1]["force_download"] is False
+    assert calls[1]["local_dir"] == calls[0]["local_dir"]
+    assert any("resuming automatically" in event[1] for event in reports)
+
+
+def test_whisper_download_does_not_retry_permanent_http_errors(monkeypatch, tmp_path):
+    from types import ModuleType
+
+    class FakeTqdm:
+        def __init__(self, *args, **kwargs):
+            self.desc = kwargs.get("desc", "")
+            self.n = 0
+
+        def update(self, amount=1):
+            self.n += amount
+
+    class NotFoundError(Exception):
+        response = SimpleNamespace(status_code=404)
+
+    calls = []
+
+    def fake_snapshot_download(**_kwargs):
+        calls.append(True)
+        raise NotFoundError("missing repository")
+
+    hub = ModuleType("huggingface_hub")
+    hub.snapshot_download = fake_snapshot_download
+    hub_utils = ModuleType("huggingface_hub.utils")
+    hub_utils.tqdm = FakeTqdm
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", hub_utils)
+
+    with pytest.raises(setup.SetupError, match="HTTP 404"):
+        setup._snapshot_download(
+            tmp_path,
+            report=lambda *_event: None,
+            file_sizes={"model.bin": 100},
+        )
+
+    assert len(calls) == 1
+
+
+def test_whisper_download_does_not_retry_unclassified_local_errors(monkeypatch, tmp_path):
+    from types import ModuleType
+
+    class FakeTqdm:
+        def __init__(self, *args, **kwargs):
+            self.desc = kwargs.get("desc", "")
+            self.n = 0
+
+        def update(self, amount=1):
+            self.n += amount
+
+    calls = []
+
+    def fake_snapshot_download(**_kwargs):
+        calls.append(True)
+        raise RuntimeError("invalid local download configuration")
+
+    hub = ModuleType("huggingface_hub")
+    hub.snapshot_download = fake_snapshot_download
+    hub_utils = ModuleType("huggingface_hub.utils")
+    hub_utils.tqdm = FakeTqdm
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", hub_utils)
+
+    with pytest.raises(setup.SetupError, match="without retrying a non-network error"):
+        setup._snapshot_download(
+            tmp_path,
+            report=lambda *_event: None,
+            file_sizes={"model.bin": 100},
+        )
+
+    assert len(calls) == 1
+
+
 def test_whisper_hub_metadata_is_limited_to_required_local_model_files(monkeypatch):
+    monkeypatch.delenv("HF_HUB_DOWNLOAD_TIMEOUT", raising=False)
     siblings = [
         SimpleNamespace(rfilename=name, size=size)
         for name, size in {
@@ -150,6 +267,7 @@ def test_whisper_hub_metadata_is_limited_to_required_local_model_files(monkeypat
     assert set(sizes) == set(setup.WHISPER_REQUIRED_FILES)
     assert "README.md" not in sizes
     assert sum(sizes.values()) == 560
+    assert setup.os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] == str(setup.HF_DOWNLOAD_TIMEOUT_SECONDS)
 
 
 def _seed_setup_mocks(monkeypatch, tmp_path, client):
