@@ -20,7 +20,7 @@ jamrig = "app.cli:main"
 jamrig-gui = "app.gui:main"
 
 [tool.setuptools.packages.find]
-include = ["app*", "engine*"]
+include = ["app*", "core*", "engine*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

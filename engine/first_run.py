@@ -41,6 +41,21 @@ MODEL_SETUP_STAGES = {
 StageCallback = Callable[[str, str, int | None, int | None], None]
 
 
+class _ProgressSink:
+    """Quiet tqdm destination that remains valid in GUI/frozen Windows builds."""
+
+    encoding = "utf-8"
+
+    def write(self, _value: str) -> int:
+        return len(_value)
+
+    def flush(self) -> None:
+        return None
+
+    def isatty(self) -> bool:
+        return False
+
+
 class SetupError(RuntimeError):
     """A user-actionable setup or verification failure."""
 
@@ -490,6 +505,11 @@ def _snapshot_download(
     class ProgressTqdm(hf_tqdm):
         def __init__(self, *args, **kwargs):
             self._desc = str(kwargs.get("desc", "Whisper"))
+            # In GUI and PyInstaller builds sys.stderr can be None. Hugging
+            # Face's tqdm defaults to stderr, so use a no-op stream; progress
+            # is reported through the explicit callback below instead.
+            if kwargs.get("file") is None:
+                kwargs["file"] = _ProgressSink()
             super().__init__(*args, **kwargs)
             self._filename = next(
                 (name for name in file_sizes if name.casefold() in self._desc.casefold()),

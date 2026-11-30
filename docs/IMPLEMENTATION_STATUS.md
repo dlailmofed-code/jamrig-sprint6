@@ -16,6 +16,13 @@
 - Windows build script downloads a pinned FFmpeg Essentials archive, verifies SHA-256, stages `ffmpeg.exe` and `ffprobe.exe` beside the application, and then includes them with Inno Setup.
 - The Linux validation environment passes compile, config JSON, unit tests and `git diff --check` after changes. Windows packaging, actual target-GPU model runs and a Windows clean-install smoke test are not verified.
 
+## Reliability foundation (in progress)
+
+- Added structured error metadata in `core/errors.py` and atomic, input/settings-hashed stage checkpoints in `core/checkpoints.py`.
+- Added a read-only diagnostic and explicitly injected repair-action boundary in `engine/repair.py`; no repair deletes or replaces user data by default.
+- Hugging Face progress now uses a non-null quiet stream instead of relying on `sys.stderr`, while GUI progress continues through the callback.
+- These primitives are not yet wired through every pipeline stage or exposed as a complete Maintenance Center. Windows packaging and clean-install validation remain unverified.
+
 ## Beta limitations and next gates
 
 1. Build and smoke-test the packaged app on clean Windows 10/11 x64. Not verified from the current Linux environment.
