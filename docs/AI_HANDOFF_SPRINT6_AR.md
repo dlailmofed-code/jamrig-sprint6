@@ -7,11 +7,11 @@
 
 - مجلد المشروع: `/home/ubuntu/jamrig`
 - الفرع المحلي: `autocut-ai-studio`
-- آخر commit: `9851e92` — `feat: add sprint 6 cover seo and publishing foundations`
+- commit تنفيذ Sprint 6: `9851e92` — `feat: add sprint 6 cover seo and publishing foundations`؛ تلاه commit توثيق التسليم الحالي.
 - commit Sprint 5 السابق: `a394218` — `feat: add sprint 5 timeline and visual options`
 - الـremote الصحيح للرفع: `sprint6fork` → `https://github.com/dlailmofed-code/jamrig-sprint6`
 - upstream الأصلي: `origin` → `https://github.com/jamspound/jamrig`، وصلاحية الحساب عليه قراءة فقط؛ لا تدفع إليه مباشرة.
-- فرع fork `autocut-ai-studio` يتضمن commitَي Sprint 5 وSprint 6، ويشير إلى `9851e92`.
+- فرع fork `autocut-ai-studio` يتضمن commitَي Sprint 5 وSprint 6 وملف التسليم الحالي؛ استخدم `git log` لمعرفة أحدث HEAD.
 - طلب الدمج مفتوح: [PR #1 إلى jamspound/jamrig](https://github.com/jamspound/jamrig/pull/1)، من `dlailmofed-code:autocut-ai-studio` إلى `jamspound:autocut-ai-studio`.
 - لا تستخدم `--force`. ارفع أي متابعة على الفرع نفسه كي تظهر في PR: `git push sprint6fork HEAD:autocut-ai-studio`.
 
