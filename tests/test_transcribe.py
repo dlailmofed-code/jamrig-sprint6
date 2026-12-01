@@ -52,3 +52,35 @@ def test_transcription_falls_back_to_cpu_and_records_runtime(tmp_path, monkeypat
     assert srt_path.name == "clip.captions.srt"
     assert "CUDA libraries unavailable" in data["fallback_reason"]
     assert data["segments"][0]["text"] == "مرحبا"
+
+
+def test_transcription_reports_segment_end_against_audio_duration(tmp_path, monkeypatch):
+    progress = []
+
+    class Segment:
+        start = 1.0
+        end = 2.5
+        text = " hello "
+        words = []
+
+    class Info:
+        language = "en"
+        language_probability = 1.0
+        duration = 5.0
+
+    class FakeWhisperModel:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def transcribe(self, *_args, **_kwargs):
+            return iter([Segment()]), Info()
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel))
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"fixture")
+    transcribe_to_srt(
+        media, tmp_path / "out", language="auto",
+        progress_callback=lambda *item: progress.append(item),
+    )
+
+    assert progress == [(2.5, 5.0, "2.5 / 5.0 audio seconds")]

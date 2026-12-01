@@ -5,7 +5,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings, QThread, Qt
 from PySide6.QtWidgets import QApplication
 
-from app.gui import FirstRunSetupDialog, LocalModelManagerWorker, MainWindow, configure_bundled_ffmpeg
+from app.gui import FirstRunSetupDialog, LocalModelManagerWorker, MainWindow, ProcessingWorker, configure_bundled_ffmpeg
+from core.progress import ProgressEvent, ProgressStage
 
 
 def test_bundled_ffmpeg_folder_is_added_to_path(tmp_path, monkeypatch):
@@ -15,6 +16,32 @@ def test_bundled_ffmpeg_folder_is_added_to_path(tmp_path, monkeypatch):
 
     assert configure_bundled_ffmpeg(tmp_path) == bundled_bin
     assert str(bundled_bin) in os.environ["PATH"].split(os.pathsep)
+
+
+def test_processing_worker_signal_carries_progress_event_and_gui_displays_detail():
+    app = QApplication.instance() or QApplication([])
+    worker = ProcessingWorker(
+        "input.mp4", "output", ["youtube"], "1080p", False, False,
+        1, False, "http://127.0.0.1:11434", "qwen3-vl:4b", "ar",
+    )
+    received = []
+    worker.progress.connect(received.append)
+    event = ProgressEvent(
+        stage=ProgressStage.TRANSLATION, stage_percent=75.0, overall_percent=42.0,
+        completed=6, total=8, unit="segments", operation="ترجمة المقاطع محليًا",
+        detail="6 / 8 segments", elapsed_seconds=12.0, eta_seconds=None,
+        status="progress",
+    )
+    worker.progress.emit(event)
+    assert received == [event]
+
+    window = MainWindow()
+    window._on_progress(event)
+    assert window.progress_bar.value() == 42
+    assert window.progress_detail_label.text() == "6 / 8 segments"
+    assert "غير متاح" in window.progress_time_label.text()
+    window.close()
+    app.processEvents()
 
 
 def test_gui_starts_in_arabic_and_switches_language():

@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal, Slot, QUrl
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal, Slot, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -37,6 +37,16 @@ from engine.local_models import LOCAL_MODEL_CATALOG, OllamaLocalClient
 from engine.pipeline import process_video
 from engine.translation import DEFAULT_TRANSLATION_MODEL
 from engine.dubbing import available_voice
+from core.progress import ProgressEvent
+
+
+def _format_duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "—"
+    total = max(0, int(seconds))
+    minutes, seconds = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
 
 
 TEXT = {
@@ -279,7 +289,7 @@ def configure_bundled_ffmpeg(app_dir: Path | None = None) -> Path | None:
 
 
 class ProcessingWorker(QObject):
-    progress = Signal(int, str)
+    progress = Signal(object)
     log = Signal(str)
     succeeded = Signal(dict)
     failed = Signal(str)
@@ -308,36 +318,12 @@ class ProcessingWorker(QObject):
 
     @Slot()
     def run(self) -> None:
-        def report_progress(value: int, message: str) -> None:
-            labels = {
-                "ar": {
-                    "probe": "فحص الفيديو وخصائصه…", "manifest": "تجهيز خطة الملفات…",
-                    "transcribe": "تفريغ الكلام وإنشاء الترجمة…", "silence_detect": "اكتشاف فترات الصمت…",
-                    "translation": "ترجمة المقاطع محليًا…", "voice_generation": "إنشاء الدبلجة بالصوت المثبت…",
-                    "audio_censor": "تغطية الكلمات المحددة بالمؤثر المختار…",
-                    "clean_render": "إنشاء النسخة المنقحة…", "scene_analysis": "تحليل المشاهد واختيار المقاطع…",
-                    "director_plan": "إنشاء خطة المخرج المحلية…",
-                    "write_report": "حفظ تقرير المعالجة…", "complete": "اكتملت جميع المراحل.",
-                },
-                "en": {
-                    "probe": "Checking video properties…", "manifest": "Preparing output manifest…",
-                    "transcribe": "Transcribing speech and generating captions…", "silence_detect": "Detecting silence…",
-                    "translation": "Translating segments locally…", "voice_generation": "Synthesizing the translated voice…",
-                    "audio_censor": "Covering selected words with the chosen sound…",
-                    "clean_render": "Rendering the cleaned video…", "scene_analysis": "Analyzing scenes and selecting clips…",
-                    "director_plan": "Creating the local Director plan…",
-                    "write_report": "Writing the processing report…", "complete": "All stages completed.",
-                },
-            }
-            message = labels.get(self.language, labels["en"]).get(message, message)
-            if message.startswith("platform:"):
-                platform = message.split(":", 1)[1]
-                message = (f"رندر نسخة {platform}…" if self.language == "ar" else f"Rendering {platform} export…")
-            elif message.startswith("promo:"):
-                number = message.split(":", 1)[1]
-                message = (f"رندر المقطع الترويجي {number}…" if self.language == "ar" else f"Rendering promotional clip {number}…")
-            self.progress.emit(value, message)
-            self.log.emit(message)
+        def report_progress(event: ProgressEvent) -> None:
+            self.progress.emit(event)
+            if event.detail:
+                self.log.emit(f"{event.operation}: {event.detail}")
+            else:
+                self.log.emit(event.operation)
 
         try:
             report = process_video(
@@ -797,6 +783,15 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(True)
         root_layout.addWidget(self.progress_bar)
+        self.progress_stage_label = QLabel()
+        self.progress_stage_label.setWordWrap(True)
+        root_layout.addWidget(self.progress_stage_label)
+        self.progress_detail_label = QLabel()
+        self.progress_detail_label.setWordWrap(True)
+        root_layout.addWidget(self.progress_detail_label)
+        self.progress_time_label = QLabel()
+        self.progress_time_label.setWordWrap(True)
+        root_layout.addWidget(self.progress_time_label)
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
         root_layout.addWidget(self.status_label)
@@ -1204,7 +1199,6 @@ class MainWindow(QMainWindow):
         self.run_button.setEnabled(False)
         self.open_button.setEnabled(False)
 
-        self._hb_start()
         self.worker_thread = QThread(self)
         self.worker = ProcessingWorker(
             str(source.resolve()), str(output.resolve()), platforms,
@@ -1230,32 +1224,39 @@ class MainWindow(QMainWindow):
         self.worker_thread.finished.connect(self.worker_thread.deleteLater)
         self.worker_thread.start()
 
-    def _hb_start(self) -> None:
-        import time as _time
-        self._hb_t0 = _time.time()
-        self._hb_n = 0
-        if getattr(self, "_hb_timer", None) is None:
-            self._hb_timer = QTimer(self)
-            self._hb_timer.timeout.connect(self._hb_tick)
-        self._hb_timer.start(500)
-
-    def _hb_tick(self) -> None:
-        import time as _time
-        self._hb_n += 1
-        secs = int(_time.time() - self._hb_t0)
-        frames = ["●○○○", "○●○○", "○○●○", "○○○●", "○○●○", "○●○○"]
-        self.progress_bar.setFormat("%p%   " + frames[self._hb_n % len(frames)] + "   " + "%02d:%02d" % (secs // 60, secs % 60))
-
-    def _hb_stop(self) -> None:
-        timer = getattr(self, "_hb_timer", None)
-        if timer is not None:
-            timer.stop()
+    @Slot(object)
+    def _on_progress(self, event: ProgressEvent) -> None:
+        self.progress_bar.setValue(round(event.overall_percent))
         self.progress_bar.setFormat("%p%")
-
-    @Slot(int, str)
-    def _on_progress(self, value: int, message: str) -> None:
-        self.progress_bar.setValue(value)
-        self._set_status(message)
+        stage_labels = {
+            "transcription": ("التفريغ", "Transcription"),
+            "translation": ("الترجمة", "Translation"),
+            "scenes": ("المشاهد", "Scenes"),
+            "render": ("الرندر", "Rendering"),
+        }
+        stage_name = stage_labels.get(event.stage.value, (event.stage.value, event.stage.value))[0 if self.language == "ar" else 1]
+        operation = event.operation
+        if self.language == "ar":
+            operation = {
+                "Transcribing audio": "تفريغ الصوت",
+                "Translating segments locally": "ترجمة المقاطع محليًا",
+                "Analyzing scenes": "تحليل المشاهد",
+                "Rendering outputs": "إنشاء المخرجات",
+                "Transcription finished": "اكتمل التفريغ",
+                "Translation finished": "اكتملت الترجمة",
+                "Scene analysis finished": "اكتمل تحليل المشاهد",
+                "Processing complete": "اكتملت المعالجة",
+            }.get(operation, operation)
+        self.progress_stage_label.setText(f"{stage_name}: {operation}")
+        self.progress_detail_label.setText(event.detail or "")
+        elapsed = _format_duration(event.elapsed_seconds)
+        eta = _format_duration(event.eta_seconds) if event.eta_seconds is not None else (
+            "غير متاح حاليًا" if self.language == "ar" else "unavailable until stable"
+        )
+        elapsed_label = "الوقت المنقضي" if self.language == "ar" else "Elapsed"
+        eta_label = "المتبقي" if self.language == "ar" else "ETA"
+        self.progress_time_label.setText(f"{elapsed_label}: {elapsed} · {eta_label}: {eta}")
+        self._set_status(operation)
 
     @Slot(str)
     def _append_log(self, message: str) -> None:
@@ -1285,7 +1286,6 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_worker_finished(self) -> None:
-        self._hb_stop()
         self.run_button.setEnabled(True)
         self.worker_thread = None
         self.worker = None

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from core.progress import ProgressEvent, ProgressStage
 from engine.media import MediaInfo
 import engine.pipeline as pipeline
 
@@ -39,17 +40,19 @@ def test_pipeline_emits_stage_milestones(tmp_path: Path, monkeypatch):
     )
     monkeypatch.setattr(pipeline, "render_promo", create_output)
 
-    events = []
+    events: list[ProgressEvent] = []
     report = pipeline.process_video(
         str(source), str(tmp_path / "out"), ["youtube"],
         analyze_scenes=True, shorts_count=1,
-        progress_callback=lambda value, stage: events.append((value, stage)),
+        progress_callback=events.append,
     )
 
     assert report["status"] == "completed"
-    assert [value for value, _ in events] == sorted(value for value, _ in events)
-    assert events[0] == (3, "probe")
-    assert events[-1] == (100, "complete")
+    assert [event.overall_percent for event in events] == sorted(event.overall_percent for event in events)
+    assert events[0].stage is ProgressStage.RENDER
+    assert events[-1].overall_percent == 100.0
+    assert events[-1].status == "completed"
+    assert any(event.stage is ProgressStage.SCENES and event.status == "completed" for event in events)
     assert Path(report["outputs"]["youtube"]).is_file()
     assert report["outputs"]["promo_01"]
     assert any("vision_fallback_used" in warning for warning in report["warnings"])

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from typing import Callable
 
 from engine.audio_censor import CENSOR_SOUNDS, find_censor_ranges, render_censored_source
 from engine.audio_plan import build_audio_plan, write_audio_plan
@@ -32,9 +31,7 @@ from engine.transcribe import transcribe_to_srt, write_clip_srt, write_kept_srt,
 from engine.translation import DEFAULT_TRANSLATION_MODEL, prepare_caption_rows, translate_segments, write_transcript_srt
 from engine.typography import apply_caption_reviews, build_subtitle_cues, caption_review_blockers, write_caption_review
 from engine.vision import VisionAnalyzer
-
-
-ProgressCallback = Callable[[int, str], None]
+from core.progress import ProgressCallback, ProgressStage, ProgressTracker
 
 
 def _load_transcript(path: Path | None) -> list[dict]:
@@ -108,9 +105,32 @@ def process_video(
     style_config: str | None = None,
     visual_effect: str = "none",
 ) -> dict:
-    def report_progress(value: int, stage: str) -> None:
-        if progress_callback is not None:
-            progress_callback(value, stage)
+    transcribe = transcribe or caption_language != "source" or dub_language != "none" or censor_sound != "none"
+    translation_active = caption_language != "source" or dub_language != "none"
+    active_weights = {ProgressStage.RENDER: 25.0}
+    if transcribe:
+        active_weights[ProgressStage.TRANSCRIPTION] = 35.0
+    if translation_active:
+        active_weights[ProgressStage.TRANSLATION] = 20.0
+    if analyze_scenes:
+        active_weights[ProgressStage.SCENES] = 20.0
+    tracker = ProgressTracker(progress_callback, weights=active_weights)
+    completed_stages: set[ProgressStage] = set()
+
+    def report_progress(_value: int, stage: str) -> None:
+        if stage == "transcribe" and ProgressStage.TRANSCRIPTION in active_weights:
+            tracker.start(ProgressStage.TRANSCRIPTION, "Transcribing audio")
+        elif stage == "translation" and ProgressStage.TRANSLATION in active_weights:
+            tracker.start(ProgressStage.TRANSLATION, "Translating segments locally")
+        elif stage == "scene_analysis" and ProgressStage.SCENES in active_weights:
+            tracker.start(ProgressStage.SCENES, "Analyzing scenes")
+        elif stage == "clean_render":
+            tracker.start(ProgressStage.RENDER, "Rendering outputs")
+        elif stage == "complete":
+            for active_stage in active_weights:
+                if active_stage not in completed_stages:
+                    tracker.complete(active_stage, "Processing complete")
+                    completed_stages.add(active_stage)
 
     source = Path(input_path).resolve()
     destination = Path(output_dir).resolve()
@@ -129,7 +149,6 @@ def process_video(
             raise ValueError("--style-config must point to a JSON object")
     build_style_system(visual_style, style_config_data)
     default_effect = make_effect_decision(visual_effect)
-    transcribe = transcribe or caption_language != "source" or dub_language != "none" or censor_sound != "none"
     for label, media_path in (("logo", logo_path), ("jingle", jingle_path)):
         if media_path and not Path(media_path).expanduser().is_file():
             raise FileNotFoundError(f"Configured {label} file does not exist: {media_path}")
@@ -155,7 +174,14 @@ def process_video(
         report_progress(15, "transcribe")
         try:
             # Whisper auto-detects the speech; captions retain the original spoken words/script.
-            srt, transcript = transcribe_to_srt(source, destination, whisper_model, language="auto")
+            srt, transcript = transcribe_to_srt(
+                source, destination, whisper_model, language="auto",
+                progress_callback=tracker.unit_callback(
+                    ProgressStage.TRANSCRIPTION,
+                    operation="Transcribing audio",
+                    unit="seconds",
+                ),
+            )
             transcription_meta = _load_transcript_metadata(transcript)
             if transcription_meta.get("fallback_reason"):
                 warnings.append(
@@ -164,15 +190,29 @@ def process_video(
         except RuntimeError as exc:
             warnings.append(str(exc))
             transcribe_error = str(exc)
+        tracker.complete(ProgressStage.TRANSCRIPTION, "Transcription finished")
+        completed_stages.add(ProgressStage.TRANSCRIPTION)
     transcript_rows = _load_transcript(transcript)
     if not transcript_rows and (
         caption_language != "source" or dub_language != "none" or censor_sound != "none"
     ):
         raise RuntimeError("No speech transcript was produced; translation, dubbing, or audio censoring cannot continue." + (" Reason: " + transcribe_error if transcribe_error else " (Whisper returned no speech segments)"))
+    if translation_active and transcript_rows:
+        report_progress(20, "translation")
     caption_rows = (
-        prepare_caption_rows(transcript_rows, caption_language, model=translation_model)
+        prepare_caption_rows(
+            transcript_rows, caption_language, model=translation_model,
+            progress_callback=tracker.unit_callback(
+                ProgressStage.TRANSLATION,
+                operation="Translating segments locally",
+                unit="segments",
+            ) if translation_active else None,
+        )
         if transcript_rows else []
     )
+    if translation_active and transcript_rows and dub_language == "none":
+        tracker.complete(ProgressStage.TRANSLATION, "Translation finished")
+        completed_stages.add(ProgressStage.TRANSLATION)
     caption_target = caption_language if caption_language in {"ar", "en", "bilingual"} else None
     caption_cues = build_subtitle_cues(
         transcript_rows, caption_rows if caption_language != "source" else None,
@@ -202,8 +242,17 @@ def process_video(
         report_progress(20, "translation")
         dub_rows = (
             caption_rows if caption_language == dub_language and caption_rows
-            else translate_segments(transcript_rows, dub_language, model=translation_model)
+            else translate_segments(
+                transcript_rows, dub_language, model=translation_model,
+                progress_callback=tracker.unit_callback(
+                    ProgressStage.TRANSLATION,
+                    operation="Translating segments locally",
+                    unit="segments",
+                ),
+            )
         )
+        tracker.complete(ProgressStage.TRANSLATION, "Translation finished")
+        completed_stages.add(ProgressStage.TRANSLATION)
         dub_cues = build_subtitle_cues(
             transcript_rows, dub_rows, source_language=str(transcription_meta.get("language") or "unknown"),
             target_language=dub_language,
@@ -292,6 +341,8 @@ def process_video(
                 warnings.append("vision_fallback_used: no confirmed vision-model analysis for one or more scenes")
             if any(scene.get("model_unload_warning") for scene in scene_analysis or []):
                 warnings.append("vision_model_unload_unconfirmed: check GPU memory before continuing")
+            tracker.complete(ProgressStage.SCENES, "Scene analysis finished")
+            completed_stages.add(ProgressStage.SCENES)
         except (RuntimeError, OSError, ValueError) as exc:
             warnings.append(f"scene_analysis_failed:{exc}")
     evidence_graph = build_evidence_graph(

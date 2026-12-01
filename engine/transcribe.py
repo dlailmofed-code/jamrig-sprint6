@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 
+from core.progress import UnitProgressCallback
 from engine.typography import normalize_caption_text, wrap_caption_text
 
 
@@ -16,6 +17,7 @@ def transcribe_to_srt(
     language: str | None = "auto",
     device: str = "cuda",
     compute_type: str = "int8_float16",
+    progress_callback: UnitProgressCallback | None = None,
 ) -> tuple[Path, Path]:
     """Transcribe in the detected spoken language; keep mixed-language wording unchanged."""
     model_reference: str | Path = model_name
@@ -88,6 +90,15 @@ def transcribe_to_srt(
             ],
         })
         srt_lines += [str(len(rows)), f"{_timestamp(segment.start)} --> {_timestamp(segment.end)}", text, ""]
+        if progress_callback is not None:
+            duration = getattr(info, "duration", None)
+            known_duration = duration is not None and float(duration) > 0
+            progress_callback(
+                float(segment.end),
+                float(duration) if known_duration else None,
+                f"{float(segment.end):.1f} / {float(duration):.1f} audio seconds"
+                if known_duration else "audio duration unavailable",
+            )
     del segments, model
     gc.collect()
     out = Path(output_dir).resolve()

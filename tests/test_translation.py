@@ -57,6 +57,22 @@ def test_target_script_that_matches_source_is_preserved_without_model_rewrite():
     assert client.calls == []
 
 
+def test_translate_segments_reports_each_completed_segment_including_preserved_text():
+    client = FakeClient()
+    progress = []
+    rows = [
+        {"start": 0, "end": 1, "text": "مرحبا"},
+        {"start": 1, "end": 2, "text": "Good morning"},
+    ]
+    translate_segments(
+        rows, "ar", client=client,
+        progress_callback=lambda *item: progress.append(item),
+    )
+
+    assert progress[0] == (1, 2, "1 / 2 segments")
+    assert progress[-1] == (2, 2, "2 / 2 segments")
+
+
 def test_select_voice_matches_arabic_and_english_locale_metadata():
     class Voice:
         def __init__(self, name, languages):

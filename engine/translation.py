@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from core.progress import UnitProgressCallback
 from engine.local_models import DEFAULT_OLLAMA_URL, OllamaLocalClient
 from engine.typography import normalize_caption_text, wrap_caption_text
 
@@ -27,6 +28,7 @@ def translate_segments(
     *,
     model: str = DEFAULT_TRANSLATION_MODEL,
     client: OllamaLocalClient | None = None,
+    progress_callback: UnitProgressCallback | None = None,
 ) -> list[dict[str, Any]]:
     """Translate caption segments through Ollama on localhost, preserving timing and metadata."""
     target = target_language.lower()
@@ -43,9 +45,17 @@ def translate_segments(
         row["translation_confidence"] = None
         row["translation_review_status"] = "not_required"
         row["review_flags"] = list(row.get("review_flags", [])) if isinstance(row.get("review_flags", []), list) else []
+    total_segments = len(result)
+    completed_segments = 0
     valid = [(index, str(row.get("text", "")).strip()) for index, row in enumerate(result)]
     # Preserve speech already in the requested script instead of asking the model to paraphrase it.
     valid = [(index, text) for index, text in valid if text and detect_script(text) != target]
+    if progress_callback is not None:
+        for row in result:
+            text = str(row.get("text", "")).strip()
+            if not text or detect_script(text) == target:
+                completed_segments += 1
+                progress_callback(completed_segments, total_segments, f"{completed_segments} / {total_segments} segments")
     schema = {
         "type": "object",
         "properties": {"translations": {"type": "array", "items": {"type": "string"}}},
@@ -107,6 +117,9 @@ def translate_segments(
             result[index]["translated_text"] = clean_translation
             result[index]["translation_review_status"] = "needs_review"
             result[index]["review_flags"].append("machine_translation_requires_human_review")
+            completed_segments += 1
+            if progress_callback is not None:
+                progress_callback(completed_segments, total_segments, f"{completed_segments} / {total_segments} segments")
     return result
 
 
@@ -116,13 +129,17 @@ def prepare_caption_rows(
     *,
     model: str = DEFAULT_TRANSLATION_MODEL,
     client: OllamaLocalClient | None = None,
+    progress_callback: UnitProgressCallback | None = None,
 ) -> list[dict[str, Any]]:
     """Select original, Arabic, English, or source-plus-opposite-language caption text."""
     mode = caption_language.lower()
     if mode == "source":
         return [dict(row) for row in transcript]
     if mode in {"ar", "en"}:
-        result = translate_segments(transcript, mode, model=model, client=client)
+        result = translate_segments(
+            transcript, mode, model=model, client=client,
+            progress_callback=progress_callback,
+        )
         for row in result:
             row["display_text"] = row.get("text", "")
         return result
@@ -137,7 +154,10 @@ def prepare_caption_rows(
     translated_by_index: dict[int, str] = {}
     for target, indices in targets.items():
         selected = [transcript[index] for index in indices]
-        translated = translate_segments(selected, target, model=model, client=client)
+        translated = translate_segments(
+            selected, target, model=model, client=client,
+            progress_callback=progress_callback,
+        )
         translated_by_index.update({index: row["text"] for index, row in zip(indices, translated)})
 
     result = []
