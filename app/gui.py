@@ -293,7 +293,7 @@ class ProcessingWorker(QObject):
                  censor_sound: str = "none", censor_words: list[str] | None = None,
                  visual_style: str = "default", visual_effect: str = "none"):
         super().__init__()
-        self.args = (input_path, output_dir, platforms, resolution, transcribe,
+        self.args = (input_path, output_dir, platforms, resolution, transcribe, "large-v3-turbo",
                      analyze_scenes, shorts_count, vision_url, vision_model)
         self.use_director = use_director
         self.language = language
