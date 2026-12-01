@@ -21,7 +21,13 @@ def _probe(path: str | Path) -> dict[str, Any]:
     return json.loads(result.stdout or "{}")
 
 
-def check_video(path: str | Path, expected_width: int | None = None, expected_height: int | None = None) -> dict[str, Any]:
+def check_video(
+    path: str | Path,
+    expected_width: int | None = None,
+    expected_height: int | None = None,
+    *,
+    require_audio: bool = True,
+) -> dict[str, Any]:
     target = Path(path)
     result: dict[str, Any] = {
         "path": str(target),
@@ -56,7 +62,7 @@ def check_video(path: str | Path, expected_width: int | None = None, expected_he
             result["duration_seconds"] = None
         if not result["has_video"]:
             result["errors"].append("missing_video_stream")
-        if not result["has_audio"]:
+        if require_audio and not result["has_audio"]:
             result["errors"].append("missing_audio_stream")
         if result["duration_seconds"] is None or result["duration_seconds"] <= 0:
             result["errors"].append("invalid_duration")
@@ -70,10 +76,14 @@ def check_video(path: str | Path, expected_width: int | None = None, expected_he
     return result
 
 
-def check_outputs(outputs: dict[str, str], expected_dimensions: dict[str, tuple[int, int]] | None = None) -> dict[str, Any]:
+def check_outputs(
+    outputs: dict[str, str],
+    expected_dimensions: dict[str, tuple[int, int]] | None = None,
+    require_audio: bool = True,
+) -> dict[str, Any]:
     expected_dimensions = expected_dimensions or {}
     checks: dict[str, Any] = {}
     for name, path in outputs.items():
         width, height = expected_dimensions.get(name, (None, None))
-        checks[name] = check_video(path, width, height)
+        checks[name] = check_video(path, width, height, require_audio=require_audio)
     return {"ok": all(item["ok"] for item in checks.values()), "outputs": checks}

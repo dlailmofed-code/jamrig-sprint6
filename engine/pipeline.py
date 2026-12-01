@@ -592,9 +592,15 @@ def process_video(
     except (RuntimeError, OSError, ValueError) as exc:
         warnings.append(f"cover_draft_failed:{exc}; no cover was approved or selected")
     cover_plan_path.write_text(json.dumps(cover_plan, ensure_ascii=False, indent=2), encoding="utf-8")
-    quality = check_outputs(outputs, expected_dimensions)
+    quality = check_outputs(outputs, expected_dimensions, bool(info.audio_codec))
+    result_status = "completed" if quality["ok"] else "completed_with_errors"
+    quality_error_message = (
+        None if quality["ok"] else
+        "فشل فحص جودة ملف أو أكثر. احتُفظ بالملفات الناتجة للمراجعة، ولا تعتبر هذه العملية مكتملة بنجاح."
+    )
     if not quality["ok"]:
         warnings.append("quality_gate_failed: one or more output files did not pass media validation")
+        warnings.append(quality_error_message)
     package_platforms = [platform for platform in platforms if platform in outputs]
     publish_packages = build_platform_packages(
         destination, package_platforms, outputs,
@@ -630,15 +636,16 @@ def process_video(
     brain_json, brain_html = write_brain_report(brain, destination)
     memory = ProjectMemory(destination / "jamrig_memory.sqlite3")
     project_key = source.stem
-    memory.upsert_project(project_key, str(source), "completed", str(brain_json), {"resolution": resolution, "outputs": outputs})
-    memory.record_event(project_key, "production", "completed", "Quality Gate passed" if quality["ok"] else "Quality Gate reported warnings")
+    memory.upsert_project(project_key, str(source), result_status, str(brain_json), {"resolution": resolution, "outputs": outputs})
+    memory.record_event(project_key, "production", result_status, "Quality Gate passed" if quality["ok"] else quality_error_message)
     if dubbed_work_path and dubbed_work_path.exists():
         dubbed_work_path.unlink()
     if censored_work_path and censored_work_path.exists():
         censored_work_path.unlink()
     report_progress(96, "write_report")
     report = {
-        "status": "completed",
+        "status": result_status,
+        "quality_error_message": quality_error_message,
         "input": str(source),
         "manifest": str(manifest),
         "clean_video": str(clean),
@@ -690,7 +697,9 @@ def process_video(
     if job_dir:
         JobStore.set_running(job_dir, False)
         metadata = JobStore.read_metadata(job_dir)
-        metadata["status"] = "completed"
+        metadata["status"] = result_status
+        if quality_error_message:
+            metadata["last_error"] = quality_error_message
         metadata["report"] = str(destination / "processing_report.json")
         JobStore.write_metadata(job_dir, metadata)
     report_progress(100, "complete")
