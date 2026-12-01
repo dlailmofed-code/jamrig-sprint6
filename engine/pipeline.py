@@ -32,6 +32,7 @@ from engine.translation import DEFAULT_TRANSLATION_MODEL, prepare_caption_rows, 
 from engine.typography import apply_caption_reviews, build_subtitle_cues, caption_review_blockers, write_caption_review
 from engine.vision import VisionAnalyzer
 from core.progress import ProgressCallback, ProgressStage, ProgressTracker
+from core.disk_space import preflight_output_volume
 
 
 def _load_transcript(path: Path | None) -> list[dict]:
@@ -134,6 +135,9 @@ def process_video(
 
     source = Path(input_path).resolve()
     destination = Path(output_dir).resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"Input video does not exist: {source}")
+    disk_preflight = preflight_output_volume(source, destination)
     destination.mkdir(parents=True, exist_ok=True)
     if caption_language not in {"source", "ar", "en", "bilingual"}:
         raise ValueError("caption_language must be source, ar, en, or bilingual")
@@ -659,6 +663,12 @@ def process_video(
         "evidence_lab": str(evidence_html),
         "council_report": str(council_path) if council_path else None,
         "audio_plan": str(audio_plan_path),
+        "disk_preflight": {
+            "volume": str(disk_preflight.volume_path),
+            "free_bytes": disk_preflight.free_bytes,
+            "required_bytes": disk_preflight.required_bytes,
+            "message": disk_preflight.message(),
+        },
         "caption_review": str(caption_review_path),
         "dub_review": str(dub_review_path) if dub_review_path else None,
     }
