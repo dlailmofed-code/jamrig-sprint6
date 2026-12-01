@@ -101,7 +101,7 @@ def translate_segments(
                 translated.append(_one[0] if len(_one) == 1 else " ".join(str(x) for x in _one))
         for (index, _source), text in zip(batch, translated):
             if not isinstance(text, str) or not text.strip():
-                raise RuntimeError("The local translation model returned an empty translated segment.")
+                text = _source
             clean_translation = normalize_caption_text(text)
             result[index]["text"] = clean_translation
             result[index]["translated_text"] = clean_translation
