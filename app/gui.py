@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -38,6 +39,7 @@ from engine.pipeline import process_video
 from engine.translation import DEFAULT_TRANSLATION_MODEL
 from engine.dubbing import available_voice
 from core.progress import ProgressEvent
+from core.jobs import JobStore
 
 
 def _format_duration(seconds: float | None) -> str:
@@ -133,6 +135,15 @@ TEXT = {
         "run": "ابدأ المعالجة",
         "checking": "فحص الأدوات",
         "open_folder": "فتح مجلد النتائج",
+        "jobs_title": "الوظائف المحفوظة",
+        "jobs_refresh": "تحديث الوظائف",
+        "jobs_resume": "استئناف",
+        "jobs_open": "فتح المجلد",
+        "jobs_cleanup": "تنظيف",
+        "jobs_empty": "لا توجد وظائف محفوظة.",
+        "jobs_cleanup_confirm": "سيتم حذف مساحة الوظيفة فقط ({size}). لن يُحذف ملف الفيديو الأصلي. هل تريد المتابعة؟",
+        "jobs_running": "لا يمكن تنظيف وظيفة قيد التشغيل.",
+        "jobs_invalid": "تعذر قراءة بيانات الوظيفة: {error}",
         "review_empty": "شغّل المعالجة أولًا لإنشاء مقترحات الغلاف وSEO.",
         "ready": "جاهز — اختر فيديو ومجلد إخراج.",
         "beta_note": "المخرج يبني ثلاث مقاطع قصيرة مستقلة ويحتفظ بالأصل الكامل. راجع النصوص والكلمات المقترحة قبل النشر؛ لا توجد ضمانات لترتيب Google.",
@@ -242,6 +253,15 @@ TEXT = {
         "run": "Start processing",
         "checking": "Check tools",
         "open_folder": "Open output folder",
+        "jobs_title": "Saved jobs",
+        "jobs_refresh": "Refresh jobs",
+        "jobs_resume": "Resume",
+        "jobs_open": "Open folder",
+        "jobs_cleanup": "Cleanup",
+        "jobs_empty": "No saved jobs.",
+        "jobs_cleanup_confirm": "Only the job workspace will be deleted ({size}). The original video will not be touched. Continue?",
+        "jobs_running": "A running job cannot be cleaned.",
+        "jobs_invalid": "Could not read job metadata: {error}",
         "review_empty": "Run processing first to create cover and SEO proposals.",
         "ready": "Ready — choose a video and output folder.",
         "beta_note": "Director builds three independent short edits and preserves the full source. Review suggested wording and keywords before publishing; ranking is not guaranteed.",
@@ -563,6 +583,7 @@ class MainWindow(QMainWindow):
         self.worker_thread: QThread | None = None
         self.worker: ProcessingWorker | None = None
         self.last_output_dir = ""
+        self.job_store = JobStore()
         self.platform_checks: dict[str, QCheckBox] = {}
         self._build_ui()
         self._apply_language()
@@ -627,6 +648,28 @@ class MainWindow(QMainWindow):
         self.output_row = self._row(self.output_edit, self.output_browse)
         input_layout.addRow(self.output_label, self.output_row)
         root_layout.addWidget(input_card)
+
+        jobs_card = self._card()
+        jobs_layout = QVBoxLayout(jobs_card)
+        self.jobs_title = QLabel()
+        self.jobs_title.setObjectName("sectionTitle")
+        jobs_layout.addWidget(self.jobs_title)
+        self.jobs_list = QListWidget()
+        self.jobs_list.setMinimumHeight(90)
+        jobs_layout.addWidget(self.jobs_list)
+        jobs_actions = QHBoxLayout()
+        self.jobs_refresh_button = QPushButton()
+        self.jobs_refresh_button.clicked.connect(self._refresh_jobs)
+        self.jobs_resume_button = QPushButton()
+        self.jobs_resume_button.clicked.connect(self._resume_selected_job)
+        self.jobs_open_button = QPushButton()
+        self.jobs_open_button.clicked.connect(self._open_selected_job)
+        self.jobs_cleanup_button = QPushButton()
+        self.jobs_cleanup_button.clicked.connect(self._cleanup_selected_job)
+        for button in (self.jobs_refresh_button, self.jobs_resume_button, self.jobs_open_button, self.jobs_cleanup_button):
+            jobs_actions.addWidget(button)
+        jobs_layout.addLayout(jobs_actions)
+        root_layout.addWidget(jobs_card)
 
         settings_card = self._card()
         settings_layout = QFormLayout(settings_card)
@@ -758,6 +801,7 @@ class MainWindow(QMainWindow):
         extras_layout.addWidget(self.vision_hint)
         root_layout.addWidget(extras_card)
         self._toggle_scene_options(False)
+        self._refresh_jobs()
 
         actions = QHBoxLayout()
         self.run_button = QPushButton()
@@ -847,6 +891,69 @@ class MainWindow(QMainWindow):
         layout.addWidget(button)
         return widget
 
+    @staticmethod
+    def _job_size_label(size: int) -> str:
+        value = float(size)
+        for unit in ("B", "KB", "MB", "GB"):
+            if value < 1024 or unit == "GB":
+                return f"{value:.1f} {unit}"
+            value /= 1024
+        return f"{size} B"
+
+    def _refresh_jobs(self) -> None:
+        self.jobs_list.clear()
+        for job in self.job_store.list_jobs():
+            try:
+                metadata = self.job_store.read_metadata(job)
+                status = "running" if self.job_store.is_running(job) else str(metadata.get("status", "created"))
+                label = f"{metadata.get('job_id', job.name)} — {status} — {self._job_size_label(self.job_store.reclaimable_size(job))}"
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                label = f"{job.name} — {TEXT[self.language]['jobs_invalid'].format(error=exc)}"
+            self.jobs_list.addItem(label)
+
+    def _selected_job(self) -> Path | None:
+        row = self.jobs_list.currentRow()
+        jobs = self.job_store.list_jobs()
+        return jobs[row] if 0 <= row < len(jobs) else None
+
+    def _open_selected_job(self) -> None:
+        job = self._selected_job()
+        if job is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(job)))
+
+    def _resume_selected_job(self) -> None:
+        job = self._selected_job()
+        if job is None:
+            return
+        try:
+            metadata = self.job_store.read_metadata(job)
+            self.input_edit.setText(str(Path(metadata["input_path"])))
+            config = metadata.get("config", {})
+            if config.get("output_dir"):
+                self.output_edit.setText(str(config["output_dir"]))
+            self._append_log(f"Resume selected: {job}")
+            self._set_status("تم اختيار وظيفة للاستئناف" if self.language == "ar" else "Job selected for resume")
+        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            QMessageBox.warning(self, TEXT[self.language]["jobs_title"], TEXT[self.language]["jobs_invalid"].format(error=exc))
+
+    def _cleanup_selected_job(self) -> None:
+        job = self._selected_job()
+        if job is None:
+            return
+        if self.job_store.is_running(job):
+            QMessageBox.warning(self, TEXT[self.language]["jobs_title"], TEXT[self.language]["jobs_running"])
+            return
+        size = self._job_size_label(self.job_store.reclaimable_size(job))
+        answer = QMessageBox.question(
+            self, TEXT[self.language]["jobs_cleanup"],
+            TEXT[self.language]["jobs_cleanup_confirm"].format(size=size),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.job_store.cleanup(job)
+            self._refresh_jobs()
+
     def _apply_language(self) -> None:
         text = TEXT[self.language]
         self.setWindowTitle(text["window_title"])
@@ -902,6 +1009,11 @@ class MainWindow(QMainWindow):
         self.run_button.setText(text["run"])
         self.doctor_button.setText(text["checking"])
         self.open_button.setText(text["open_folder"])
+        self.jobs_title.setText(text["jobs_title"])
+        self.jobs_refresh_button.setText(text["jobs_refresh"])
+        self.jobs_resume_button.setText(text["jobs_resume"])
+        self.jobs_open_button.setText(text["jobs_open"])
+        self.jobs_cleanup_button.setText(text["jobs_cleanup"])
         self.review_button.setText(text["review_cover_seo"])
         self.log_title.setText(text["log_title"])
         for key, checkbox in self.platform_checks.items():

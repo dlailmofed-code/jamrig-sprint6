@@ -13,6 +13,7 @@ from typing import Any
 
 JOBS_FOLDER_NAME = "JAMRIG Jobs"
 JOB_SUBDIRECTORIES = ("artifacts", "logs", "temp")
+RUNNING_MARKER = ".running"
 
 
 def _windows_desktop() -> Path | None:
@@ -106,6 +107,53 @@ class JobStore:
             "status": "created",
         })
         return job_dir
+
+    def list_jobs(self) -> list[Path]:
+        if not self.root.is_dir():
+            return []
+        jobs = []
+        for path in self.root.iterdir():
+            if path.is_dir() and self.metadata_path(path).is_file():
+                jobs.append(path)
+        return sorted(jobs, key=lambda path: path.stat().st_mtime_ns, reverse=True)
+
+    @staticmethod
+    def is_running(job_dir: str | Path) -> bool:
+        return (Path(job_dir) / RUNNING_MARKER).is_file()
+
+    @staticmethod
+    def set_running(job_dir: str | Path, running: bool) -> None:
+        marker = Path(job_dir) / RUNNING_MARKER
+        if running:
+            marker.write_text("running\n", encoding="utf-8")
+        else:
+            marker.unlink(missing_ok=True)
+
+    @staticmethod
+    def reclaimable_size(job_dir: str | Path) -> int:
+        root = Path(job_dir).resolve()
+        if not root.is_dir():
+            return 0
+        total = 0
+        for path in root.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    pass
+        return total
+
+    def cleanup(self, job_dir: str | Path) -> int:
+        target = Path(job_dir).resolve()
+        root = self.root.resolve()
+        if target.parent != root or not target.is_dir():
+            raise ValueError("Only a direct child job workspace may be cleaned")
+        if self.is_running(target):
+            raise RuntimeError("Cannot clean a running JAMRIG job")
+        reclaimable = self.reclaimable_size(target)
+        import shutil
+        shutil.rmtree(target)
+        return reclaimable
 
     @staticmethod
     def metadata_path(job_dir: str | Path) -> Path:

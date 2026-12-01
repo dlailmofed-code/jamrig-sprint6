@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from core.checkpoints import CheckpointStore, fingerprint_file
 from core.jobs import JobStore, default_jobs_root
 
@@ -49,3 +51,30 @@ def test_configured_jobs_root_wins(tmp_path, monkeypatch):
     configured = tmp_path / "configured"
     monkeypatch.setenv("JAMRIG_JOBS_ROOT", str(configured))
     assert default_jobs_root() == configured.resolve()
+
+
+def test_cleanup_reports_size_and_protects_running_job_and_original(tmp_path):
+    source = tmp_path / "original.mp4"
+    source.write_bytes(b"ORIGINAL")
+    store = JobStore(tmp_path / "jobs")
+    job = store.create(input_path=source, config={}, job_id="job-1")
+    artifact = job / "artifacts" / "partial.bin"
+    artifact.write_bytes(b"artifact-data")
+    assert store.reclaimable_size(job) >= len(b"artifact-data")
+    store.set_running(job, True)
+    with pytest.raises(RuntimeError):
+        store.cleanup(job)
+    assert source.read_bytes() == b"ORIGINAL"
+    store.set_running(job, False)
+    reclaimed = store.cleanup(job)
+    assert reclaimed >= len(b"artifact-data")
+    assert not job.exists()
+    assert source.exists()
+
+
+def test_cleanup_rejects_outside_workspace(tmp_path):
+    store = JobStore(tmp_path / "jobs")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    with pytest.raises(ValueError):
+        store.cleanup(outside)
