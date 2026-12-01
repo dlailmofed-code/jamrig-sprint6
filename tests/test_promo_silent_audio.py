@@ -18,12 +18,12 @@ def test_promo_with_jingle_renders_when_source_has_no_audio(tmp_path):
     subprocess.run(
         [ffmpeg, "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10", "-t", "1",
          "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)],
-        check=True, capture_output=True,
+        check=True, capture_output=True, timeout=60,
     )
     subprocess.run(
         [ffmpeg, "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1",
          "-c:a", "pcm_s16le", str(jingle)],
-        check=True, capture_output=True,
+        check=True, capture_output=True, timeout=60,
     )
     assert probe_media(source).audio_codec is None
 

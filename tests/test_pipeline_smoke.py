@@ -16,7 +16,7 @@ def test_pipeline_smoke(tmp_path: Path):
         "ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
         "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000", "-t", "1",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)
-    ], check=True, capture_output=True)
+    ], check=True, capture_output=True, timeout=60)
     report = process_video(str(source), str(tmp_path / "out"), ["youtube"], "1080p")
     assert report["status"] == "completed"
     assert Path(report["outputs"]["youtube"]).exists()

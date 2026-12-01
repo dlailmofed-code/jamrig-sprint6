@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -73,20 +74,25 @@ class ManagedProcessRunner:
         with self._lock:
             self._children.add(process)
         try:
-            elapsed = 0.0
-            while process.poll() is None:
+            deadline = time.monotonic() + timeout if timeout is not None else None
+            while True:
                 if self.token.is_cancelled():
                     self._terminate(process)
+                    process.communicate()
                     raise CancellationRequested("Cancellation requested while command was running")
+                wait_timeout = 0.1
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self._terminate(process)
+                        process.communicate()
+                        raise TimeoutError(f"Command timed out after {timeout}s")
+                    wait_timeout = min(wait_timeout, remaining)
                 try:
-                    process.wait(timeout=0.1)
+                    stdout, stderr = process.communicate(timeout=wait_timeout)
                     break
                 except subprocess.TimeoutExpired:
-                    elapsed += 0.1
-                    if timeout is not None and elapsed >= timeout:
-                        self._terminate(process)
-                        raise TimeoutError(f"Command timed out after {timeout}s")
-            stdout, stderr = process.communicate()
+                    continue
             if self.token.is_cancelled():
                 raise CancellationRequested("Cancellation requested while command was running")
             return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
