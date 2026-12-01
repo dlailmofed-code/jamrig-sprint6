@@ -9,6 +9,7 @@ from typing import Any
 from engine.effects import EffectDecision, ffmpeg_video_filters, make_effect_decision, validate_effect_decisions
 from engine.styles import StyleSystem, build_style_system
 from engine.timeline import Timeline
+from engine.media import probe_media
 from core.processes import run_managed
 
 
@@ -135,6 +136,7 @@ def render_promo(
     timeline: Timeline | dict[str, Any] | None = None,
     style_system: StyleSystem | dict[str, Any] | None = None,
     effect_decisions: list[EffectDecision | dict[str, Any]] | None = None,
+    source_has_audio: bool | None = None,
 ) -> Path:
     """Render one deterministic short edit; Full Original never enters this function."""
     ffmpeg = shutil.which("ffmpeg")
@@ -164,6 +166,8 @@ def render_promo(
     output = Path(output_path).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     duration = end - start
+    if jingle_path and source_has_audio is None:
+        source_has_audio = bool(probe_media(input_path).audio_codec)
     graph: list[str] = []
     if preserve_full_frame:
         graph.extend([
@@ -220,8 +224,11 @@ def render_promo(
             f"[{jingle_index}:a]atrim=start=0:duration=0.9,asetpts=PTS-STARTPTS,"
             "volume=0.18,afade=t=out:st=0.55:d=0.35[jingle]"
         )
-        graph.append("[0:a][jingle]amix=inputs=2:duration=first:dropout_transition=0[aout]")
-        audio_map = ["-map", "[aout]"]
+        if source_has_audio:
+            graph.append("[0:a][jingle]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+            audio_map = ["-map", "[aout]"]
+        else:
+            audio_map = ["-map", "[jingle]"]
     else:
         audio_map = ["-map", "0:a?"]
     command = [ffmpeg, *command]

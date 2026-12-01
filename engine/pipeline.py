@@ -478,6 +478,7 @@ def process_video(
                 preserve_full_frame=preserve_gameplay_frame,
                 timeline=timeline,
                 style_system=style_system,
+                source_has_audio=bool(info.audio_codec),
             )
             outputs[output_type] = str(target)
             expected_dimensions[output_type] = (1080, 1920)
@@ -514,6 +515,7 @@ def process_video(
                 preserve_full_frame=preserve_gameplay_frame,
                 timeline=timeline,
                 style_system=style_system,
+                source_has_audio=bool(info.audio_codec),
             )
             outputs[f"promo_{index:02d}"] = str(target)
             expected_dimensions[f"promo_{index:02d}"] = (1080, 1920)
