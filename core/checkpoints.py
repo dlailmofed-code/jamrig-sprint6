@@ -10,6 +10,40 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+FINGERPRINT_SAMPLE_BYTES = 1024 * 1024
+
+
+def fingerprint_file(path: str | Path, *, sample_bytes: int = FINGERPRINT_SAMPLE_BYTES) -> str:
+    """Fingerprint a file using metadata and start/middle/end samples.
+
+    This is a change detector, not a full-content cryptographic proof. It avoids
+    reading all bytes of multi-GB videos while detecting common replacements.
+    """
+    target = Path(path).expanduser().resolve()
+    digest = hashlib.sha256()
+    digest.update(str(target).encode("utf-8"))
+    digest.update(b"\0")
+    if not target.is_file():
+        digest.update(b"MISSING")
+        return digest.hexdigest()
+    stat = target.stat()
+    digest.update(str(stat.st_size).encode("ascii"))
+    digest.update(b"\0")
+    digest.update(str(stat.st_mtime_ns).encode("ascii"))
+    digest.update(b"\0")
+    size = stat.st_size
+    offsets = sorted({0, max(0, (size - sample_bytes) // 2), max(0, size - sample_bytes)})
+    with target.open("rb") as stream:
+        for offset in offsets:
+            stream.seek(offset)
+            sample = stream.read(sample_bytes)
+            digest.update(str(offset).encode("ascii"))
+            digest.update(b":")
+            digest.update(hashlib.sha256(sample).digest())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class Checkpoint:
     stage: str
@@ -35,14 +69,8 @@ class CheckpointStore:
         digest = hashlib.sha256()
         normalized = sorted((Path(path) for path in paths), key=lambda p: str(p))
         for path in normalized:
-            digest.update(str(path.name).encode("utf-8"))
+            digest.update(fingerprint_file(path).encode("ascii"))
             digest.update(b"\0")
-            if not path.is_file():
-                digest.update(b"MISSING")
-                continue
-            with path.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
         return digest.hexdigest()
 
     @staticmethod
