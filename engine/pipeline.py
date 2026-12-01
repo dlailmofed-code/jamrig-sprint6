@@ -33,6 +33,7 @@ from engine.typography import apply_caption_reviews, build_subtitle_cues, captio
 from engine.vision import VisionAnalyzer
 from core.progress import ProgressCallback, ProgressStage, ProgressTracker
 from core.disk_space import preflight_output_volume
+from core.jobs import JobStore
 
 
 def _load_transcript(path: Path | None) -> list[dict]:
@@ -105,6 +106,7 @@ def process_video(
     visual_style: str = "default",
     style_config: str | None = None,
     visual_effect: str = "none",
+    job_dir: str | Path | None = None,
 ) -> dict:
     transcribe = transcribe or caption_language != "source" or dub_language != "none" or censor_sound != "none"
     translation_active = caption_language != "source" or dub_language != "none"
@@ -165,7 +167,13 @@ def process_video(
         raise ValueError("Audio censoring needs a source video with an audio track.")
     report_progress(8, "manifest")
     manifest = write_manifest(info, destination, resolution, platforms)
-    checkpoint_dir = destination / ".jamrig_checkpoints"
+    checkpoint_dir = (Path(job_dir).resolve() / "artifacts") if job_dir else destination / ".jamrig_checkpoints"
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    if job_dir:
+        JobStore.set_running(job_dir, True)
+        metadata = JobStore.read_metadata(job_dir)
+        metadata["status"] = "running"
+        JobStore.write_metadata(job_dir, metadata)
     srt = None
     transcript = None
     transcription_meta: dict = {}
@@ -673,5 +681,11 @@ def process_video(
         "dub_review": str(dub_review_path) if dub_review_path else None,
     }
     (destination / "processing_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if job_dir:
+        JobStore.set_running(job_dir, False)
+        metadata = JobStore.read_metadata(job_dir)
+        metadata["status"] = "completed"
+        metadata["report"] = str(destination / "processing_report.json")
+        JobStore.write_metadata(job_dir, metadata)
     report_progress(100, "complete")
     return report

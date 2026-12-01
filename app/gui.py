@@ -335,6 +335,7 @@ class ProcessingWorker(QObject):
         self.censor_words = censor_words
         self.visual_style = visual_style
         self.visual_effect = visual_effect
+        self.job_dir: str | None = None
 
     @Slot()
     def run(self) -> None:
@@ -352,11 +353,25 @@ class ProcessingWorker(QObject):
                 caption_language=self.caption_language, dub_language=self.dub_language,
                 censor_sound=self.censor_sound, censor_words=self.censor_words,
                 visual_style=self.visual_style, visual_effect=self.visual_effect,
+                job_dir=self.job_dir,
             )
             self.succeeded.emit(report)
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
+            if self.job_dir:
+                try:
+                    metadata = JobStore.read_metadata(self.job_dir)
+                    metadata["status"] = "failed"
+                    metadata["last_error"] = f"{type(exc).__name__}: {exc}"
+                    JobStore.write_metadata(self.job_dir, metadata)
+                except (OSError, ValueError, KeyError):
+                    pass
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
+            if self.job_dir:
+                try:
+                    JobStore.set_running(self.job_dir, False)
+                except OSError:
+                    pass
             self.finished.emit()
 
 
@@ -584,6 +599,7 @@ class MainWindow(QMainWindow):
         self.worker: ProcessingWorker | None = None
         self.last_output_dir = ""
         self.job_store = JobStore()
+        self.selected_job_dir: Path | None = None
         self.platform_checks: dict[str, QCheckBox] = {}
         self._build_ui()
         self._apply_language()
@@ -927,6 +943,7 @@ class MainWindow(QMainWindow):
             return
         try:
             metadata = self.job_store.read_metadata(job)
+            self.selected_job_dir = job
             self.input_edit.setText(str(Path(metadata["input_path"])))
             config = metadata.get("config", {})
             if config.get("output_dir"):
@@ -1304,6 +1321,21 @@ class MainWindow(QMainWindow):
 
         self._save_settings()
         self.last_output_dir = str(output.resolve())
+        config = {
+            "output_dir": str(output.resolve()),
+            "platforms": platforms,
+            "resolution": self.resolution_combo.currentText(),
+            "transcribe": self.transcribe_check.isChecked(),
+            "caption_language": caption_language,
+            "dub_language": dub_language,
+            "translation_model": DEFAULT_TRANSLATION_MODEL,
+        }
+        if self.selected_job_dir is None:
+            self.selected_job_dir = self.job_store.create(input_path=source, config=config)
+        else:
+            metadata = self.job_store.read_metadata(self.selected_job_dir)
+            metadata["config"] = config
+            self.job_store.write_metadata(self.selected_job_dir, metadata)
         self.progress_bar.setValue(0)
         self.log_view.clear()
         self._append_log(text["working"])
@@ -1324,6 +1356,7 @@ class MainWindow(QMainWindow):
             censor_words if censor_sound != "none" else None,
             self.visual_style_combo.currentData(), self.visual_effect_combo.currentData(),
         )
+        self.worker.job_dir = str(self.selected_job_dir)
         self.worker.moveToThread(self.worker_thread)
         self.worker_thread.started.connect(self.worker.run)
         self.worker.progress.connect(self._on_progress)
@@ -1401,6 +1434,8 @@ class MainWindow(QMainWindow):
         self.run_button.setEnabled(True)
         self.worker_thread = None
         self.worker = None
+        self.selected_job_dir = None
+        self._refresh_jobs()
 
     def _open_output(self) -> None:
         if not self.last_output_dir:
