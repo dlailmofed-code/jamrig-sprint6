@@ -89,8 +89,8 @@ def translate_segments(
         try:
             payload = json.loads(raw)
             translated = payload["translations"]
-        except (json.JSONDecodeError, KeyError, TypeError) as exc:
-            raise RuntimeError("The local translation model returned invalid structured output.") from exc
+        except (json.JSONDecodeError, KeyError, TypeError):
+            translated = None
         if not isinstance(translated, list) or len(translated) != len(batch):
             translated = []
             for _idx, _txt in batch:
@@ -104,11 +104,12 @@ def translate_segments(
                 )
                 try:
                     _one = json.loads(_raw)["translations"]
-                except (json.JSONDecodeError, KeyError, TypeError) as exc:
-                    raise RuntimeError("The local translation model returned invalid structured output.") from exc
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    _one = None
                 if not isinstance(_one, list) or not _one:
-                    raise RuntimeError("The local translation model returned the wrong number of translated segments.")
-                translated.append(_one[0] if len(_one) == 1 else " ".join(str(x) for x in _one))
+                    translated.append(_txt)
+                else:
+                    translated.append(_one[0] if len(_one) == 1 else " ".join(str(x) for x in _one))
         for (index, _source), text in zip(batch, translated):
             if not isinstance(text, str) or not text.strip():
                 text = _source
