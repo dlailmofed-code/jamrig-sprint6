@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal, Slot, QUrl
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal, Slot, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QApplication,
@@ -1204,6 +1204,7 @@ class MainWindow(QMainWindow):
         self.run_button.setEnabled(False)
         self.open_button.setEnabled(False)
 
+        self._hb_start()
         self.worker_thread = QThread(self)
         self.worker = ProcessingWorker(
             str(source.resolve()), str(output.resolve()), platforms,
@@ -1228,6 +1229,28 @@ class MainWindow(QMainWindow):
         self.worker_thread.finished.connect(self._on_worker_finished)
         self.worker_thread.finished.connect(self.worker_thread.deleteLater)
         self.worker_thread.start()
+
+    def _hb_start(self) -> None:
+        import time as _time
+        self._hb_t0 = _time.time()
+        self._hb_n = 0
+        if getattr(self, "_hb_timer", None) is None:
+            self._hb_timer = QTimer(self)
+            self._hb_timer.timeout.connect(self._hb_tick)
+        self._hb_timer.start(500)
+
+    def _hb_tick(self) -> None:
+        import time as _time
+        self._hb_n += 1
+        secs = int(_time.time() - self._hb_t0)
+        frames = ["●○○○", "○●○○", "○○●○", "○○○●", "○○●○", "○●○○"]
+        self.progress_bar.setFormat("%p%   " + frames[self._hb_n % len(frames)] + "   " + "%02d:%02d" % (secs // 60, secs % 60))
+
+    def _hb_stop(self) -> None:
+        timer = getattr(self, "_hb_timer", None)
+        if timer is not None:
+            timer.stop()
+        self.progress_bar.setFormat("%p%")
 
     @Slot(int, str)
     def _on_progress(self, value: int, message: str) -> None:
@@ -1262,6 +1285,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_worker_finished(self) -> None:
+        self._hb_stop()
         self.run_button.setEnabled(True)
         self.worker_thread = None
         self.worker = None

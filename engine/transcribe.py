@@ -30,6 +30,10 @@ def transcribe_to_srt(
                 f"Required Whisper weights are missing or incomplete at {local_model}. "
                 "Restart JAMRIG setup before transcribing."
             )
+    if isinstance(model_reference, Path) and model_reference.is_dir():
+        _pre = model_reference / "preprocessor_config.json"
+        if not _pre.exists():
+            _pre.write_text('{"chunk_length": 30, "feature_extractor_type": "WhisperFeatureExtractor", "feature_size": 128, "hop_length": 160, "n_fft": 400, "n_samples": 480000, "nb_max_frames": 3000, "padding_side": "right", "padding_value": 0.0, "processor_class": "WhisperProcessor", "return_attention_mask": false, "sampling_rate": 16000}', encoding="utf-8")
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
