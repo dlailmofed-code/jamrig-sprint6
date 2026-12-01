@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from core.checkpoints import CheckpointStore, atomic_write_json
 from core.progress import UnitProgressCallback
 from engine.local_models import DEFAULT_OLLAMA_URL, OllamaLocalClient
 from engine.typography import normalize_caption_text, wrap_caption_text
@@ -29,6 +30,7 @@ def translate_segments(
     model: str = DEFAULT_TRANSLATION_MODEL,
     client: OllamaLocalClient | None = None,
     progress_callback: UnitProgressCallback | None = None,
+    checkpoint_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Translate caption segments through Ollama on localhost, preserving timing and metadata."""
     target = target_language.lower()
@@ -47,15 +49,38 @@ def translate_segments(
         row["review_flags"] = list(row.get("review_flags", [])) if isinstance(row.get("review_flags", []), list) else []
     total_segments = len(result)
     completed_segments = 0
+    checkpoint = _load_translation_checkpoint(checkpoint_path, transcript, target, model)
+    if checkpoint is not None:
+        for raw_index, saved in checkpoint.get("segments", {}).items():
+            index = int(raw_index)
+            if 0 <= index < len(result) and isinstance(saved, dict):
+                result[index].update(saved)
+                if result[index].get("translated_text") is not None:
+                    completed_segments += 1
+
+    def save_segment(index: int) -> None:
+        if checkpoint_path is None:
+            return
+        current = _load_translation_checkpoint(checkpoint_path, transcript, target, model) or {
+            "schema_version": 1,
+            "input_hash": CheckpointStore.hash_settings(transcript),
+            "settings_hash": CheckpointStore.hash_settings({"target": target, "model": model}),
+            "segments": {},
+        }
+        current.setdefault("segments", {})[str(index)] = dict(result[index])
+        atomic_write_json(checkpoint_path, current)
+
     valid = [(index, str(row.get("text", "")).strip()) for index, row in enumerate(result)]
     # Preserve speech already in the requested script instead of asking the model to paraphrase it.
     valid = [(index, text) for index, text in valid if text and detect_script(text) != target]
+    valid = [(index, text) for index, text in valid if result[index].get("translated_text") is None]
     if progress_callback is not None:
-        for row in result:
+        for index, row in enumerate(result):
             text = str(row.get("text", "")).strip()
-            if not text or detect_script(text) == target:
+            if not text or detect_script(text) == target or row.get("translated_text") is not None:
                 completed_segments += 1
                 progress_callback(completed_segments, total_segments, f"{completed_segments} / {total_segments} segments")
+                save_segment(index)
     schema = {
         "type": "object",
         "properties": {"translations": {"type": "array", "items": {"type": "string"}}},
@@ -119,9 +144,29 @@ def translate_segments(
             result[index]["translation_review_status"] = "needs_review"
             result[index]["review_flags"].append("machine_translation_requires_human_review")
             completed_segments += 1
+            save_segment(index)
             if progress_callback is not None:
                 progress_callback(completed_segments, total_segments, f"{completed_segments} / {total_segments} segments")
     return result
+
+
+def _load_translation_checkpoint(
+    path: str | Path | None, transcript: list[dict[str, Any]], target: str, model: str,
+) -> dict[str, Any] | None:
+    if path is None:
+        return None
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if (
+            payload.get("schema_version") == 1
+            and payload.get("input_hash") == CheckpointStore.hash_settings(transcript)
+            and payload.get("settings_hash") == CheckpointStore.hash_settings({"target": target, "model": model})
+            and isinstance(payload.get("segments"), dict)
+        ):
+            return payload
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        pass
+    return None
 
 
 def prepare_caption_rows(
@@ -131,6 +176,7 @@ def prepare_caption_rows(
     model: str = DEFAULT_TRANSLATION_MODEL,
     client: OllamaLocalClient | None = None,
     progress_callback: UnitProgressCallback | None = None,
+    checkpoint_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Select original, Arabic, English, or source-plus-opposite-language caption text."""
     mode = caption_language.lower()
@@ -140,6 +186,7 @@ def prepare_caption_rows(
         result = translate_segments(
             transcript, mode, model=model, client=client,
             progress_callback=progress_callback,
+            checkpoint_path=checkpoint_path,
         )
         for row in result:
             row["display_text"] = row.get("text", "")
@@ -155,9 +202,14 @@ def prepare_caption_rows(
     translated_by_index: dict[int, str] = {}
     for target, indices in targets.items():
         selected = [transcript[index] for index in indices]
+        target_checkpoint = None
+        if checkpoint_path is not None:
+            checkpoint = Path(checkpoint_path)
+            target_checkpoint = checkpoint.with_name(f"{checkpoint.stem}_{target}{checkpoint.suffix}")
         translated = translate_segments(
             selected, target, model=model, client=client,
             progress_callback=progress_callback,
+            checkpoint_path=target_checkpoint,
         )
         translated_by_index.update({index: row["text"] for index, row in zip(indices, translated)})
 

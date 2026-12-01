@@ -142,3 +142,21 @@ class CheckpointStore:
         if checkpoint.input_hash != self.hash_inputs(inputs) or checkpoint.settings_hash != self.hash_settings(settings):
             return False
         return all(Path(output).is_file() for output in checkpoint.outputs)
+
+
+def atomic_write_json(path: str | Path, payload: Any) -> None:
+    """Write JSON through a visible .partial file and atomic replacement."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".partial")
+    try:
+        with partial.open("w", encoding="utf-8", newline="\n") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(partial, target)
+    finally:
+        try:
+            partial.unlink()
+        except FileNotFoundError:
+            pass

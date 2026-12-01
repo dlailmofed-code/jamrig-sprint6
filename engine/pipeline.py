@@ -161,6 +161,7 @@ def process_video(
         raise ValueError("Audio censoring needs a source video with an audio track.")
     report_progress(8, "manifest")
     manifest = write_manifest(info, destination, resolution, platforms)
+    checkpoint_dir = destination / ".jamrig_checkpoints"
     srt = None
     transcript = None
     transcription_meta: dict = {}
@@ -181,6 +182,7 @@ def process_video(
                     operation="Transcribing audio",
                     unit="seconds",
                 ),
+                checkpoint_path=checkpoint_dir / "transcription.json",
             )
             transcription_meta = _load_transcript_metadata(transcript)
             if transcription_meta.get("fallback_reason"):
@@ -207,6 +209,7 @@ def process_video(
                 operation="Translating segments locally",
                 unit="segments",
             ) if translation_active else None,
+            checkpoint_path=checkpoint_dir / f"translation_{caption_language}.json",
         )
         if transcript_rows else []
     )
@@ -249,6 +252,7 @@ def process_video(
                     operation="Translating segments locally",
                     unit="segments",
                 ),
+                checkpoint_path=checkpoint_dir / f"translation_{dub_language}.json",
             )
         )
         tracker.complete(ProgressStage.TRANSLATION, "Translation finished")

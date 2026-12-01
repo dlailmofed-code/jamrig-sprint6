@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
+from core.checkpoints import CheckpointStore, atomic_write_json
 from core.progress import UnitProgressCallback
 from engine.typography import normalize_caption_text, wrap_caption_text
 
@@ -18,6 +20,9 @@ def transcribe_to_srt(
     device: str = "cuda",
     compute_type: str = "int8_float16",
     progress_callback: UnitProgressCallback | None = None,
+    checkpoint_path: str | Path | None = None,
+    chunk_seconds: float = 600.0,
+    overlap_seconds: float = 1.0,
 ) -> tuple[Path, Path]:
     """Transcribe in the detected spoken language; keep mixed-language wording unchanged."""
     model_reference: str | Path = model_name
@@ -71,35 +76,35 @@ def transcribe_to_srt(
             model = WhisperModel(str(model_reference), device="cpu", compute_type="int8")
             used_device = "cpu"
             used_compute_type = "int8"
-    segments, info = model.transcribe(
-        str(input_path), language=detected_language, word_timestamps=True, vad_filter=True
-    )
-    rows = []
+    if checkpoint_path is not None:
+        rows, info = _transcribe_chunked(
+            model, input_path, checkpoint_path, detected_language,
+            chunk_seconds=chunk_seconds, overlap_seconds=overlap_seconds,
+            model_name=model_name, progress_callback=progress_callback,
+        )
+    else:
+        segments, info = model.transcribe(
+            str(input_path), language=detected_language, word_timestamps=True, vad_filter=True
+        )
+        rows = []
+        for segment in segments:
+            text = normalize_caption_text(segment.text)
+            if not text:
+                continue
+            rows.append(_segment_row(segment, text))
+            if progress_callback is not None:
+                duration = getattr(info, "duration", None)
+                known_duration = duration is not None and float(duration) > 0
+                progress_callback(
+                    float(segment.end),
+                    float(duration) if known_duration else None,
+                    f"{float(segment.end):.1f} / {float(duration):.1f} audio seconds"
+                    if known_duration else "audio duration unavailable",
+                )
     srt_lines = []
-    for segment in segments:
-        text = normalize_caption_text(segment.text)
-        if not text:
-            continue
-        rows.append({
-            "start": segment.start,
-            "end": segment.end,
-            "text": text,
-            "words": [
-                {"start": w.start, "end": w.end, "word": w.word}
-                for w in (segment.words or [])
-            ],
-        })
-        srt_lines += [str(len(rows)), f"{_timestamp(segment.start)} --> {_timestamp(segment.end)}", text, ""]
-        if progress_callback is not None:
-            duration = getattr(info, "duration", None)
-            known_duration = duration is not None and float(duration) > 0
-            progress_callback(
-                float(segment.end),
-                float(duration) if known_duration else None,
-                f"{float(segment.end):.1f} / {float(duration):.1f} audio seconds"
-                if known_duration else "audio duration unavailable",
-            )
-    del segments, model
+    for row in rows:
+        srt_lines += [str(len(srt_lines) // 4 + 1), f"{_timestamp(row['start'])} --> {_timestamp(row['end'])}", row["text"], ""]
+    del model
     gc.collect()
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -119,6 +124,94 @@ def transcribe_to_srt(
     }
     js.write_text(json.dumps(transcript_data, ensure_ascii=False, indent=2), encoding="utf-8")
     return srt, js
+
+
+def _segment_row(segment, text: str) -> dict:
+    return {
+        "start": float(segment.start),
+        "end": float(segment.end),
+        "text": text,
+        "words": [
+            {"start": w.start, "end": w.end, "word": w.word}
+            for w in (segment.words or [])
+        ],
+    }
+
+
+def _probe_audio_duration(input_path: str | Path) -> float:
+    try:
+        import av
+        with av.open(str(input_path)) as container:
+            if container.duration is not None:
+                return float(container.duration / av.time_base)
+            stream = next((item for item in container.streams if item.type == "audio"), None)
+            if stream and stream.duration is not None and stream.time_base is not None:
+                return float(stream.duration * stream.time_base)
+    except Exception as exc:
+        raise RuntimeError(f"Could not determine audio duration for resumable transcription: {exc}") from exc
+    raise RuntimeError("Could not determine audio duration for resumable transcription")
+
+
+def _transcribe_chunked(
+    model, input_path: str | Path, checkpoint_path: str | Path, language: str | None,
+    *, chunk_seconds: float, overlap_seconds: float, model_name: str,
+    progress_callback: UnitProgressCallback | None,
+):
+    if chunk_seconds <= 0 or overlap_seconds < 0 or overlap_seconds >= chunk_seconds:
+        raise ValueError("chunk_seconds must be positive and overlap_seconds must be smaller")
+    duration = _probe_audio_duration(input_path)
+    input_hash = CheckpointStore.hash_inputs([input_path])
+    settings_hash = CheckpointStore.hash_settings({
+        "model": model_name, "language": language, "chunk_seconds": chunk_seconds,
+        "overlap_seconds": overlap_seconds,
+    })
+    payload = None
+    try:
+        candidate = json.loads(Path(checkpoint_path).read_text(encoding="utf-8"))
+        if (
+            candidate.get("schema_version") == 1
+            and candidate.get("input_hash") == input_hash
+            and candidate.get("settings_hash") == settings_hash
+            and candidate.get("duration") == duration
+        ):
+            payload = candidate
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        payload = None
+    if payload is None:
+        payload = {"schema_version": 1, "input_hash": input_hash, "settings_hash": settings_hash,
+                   "duration": duration, "chunks": []}
+    completed = {int(item["index"]): item for item in payload.get("chunks", []) if isinstance(item, dict)}
+    total_chunks = max(1, int((duration + chunk_seconds - 1e-9) // chunk_seconds))
+    for index in range(total_chunks):
+        start = index * chunk_seconds
+        end = min(duration, start + chunk_seconds)
+        if index not in completed:
+            segments, _info = model.transcribe(
+                str(input_path), language=language, word_timestamps=True,
+                vad_filter=False, clip_timestamps=[start, end],
+                condition_on_previous_text=False,
+            )
+            chunk_rows = []
+            for segment in segments:
+                text = normalize_caption_text(segment.text)
+                if text and (index == 0 or float(segment.start) >= start + overlap_seconds):
+                    chunk_rows.append(_segment_row(segment, text))
+            item = {"index": index, "start": start, "end": end, "rows": chunk_rows}
+            completed[index] = item
+            payload["chunks"] = [completed[key] for key in sorted(completed)]
+            atomic_write_json(checkpoint_path, payload)
+        if progress_callback is not None:
+            progress_callback(end, duration, f"{end:.1f} / {duration:.1f} audio seconds")
+    rows = [row for index in sorted(completed) for row in completed[index].get("rows", [])]
+    rows.sort(key=lambda row: (float(row["start"]), float(row["end"]), row["text"]))
+    deduped = []
+    seen = set()
+    for row in rows:
+        key = (row["start"], row["end"], row["text"])
+        if key not in seen:
+            seen.add(key)
+            deduped.append(row)
+    return deduped, SimpleNamespace(language=language or "unknown", language_probability=None, duration=duration)
 
 
 def write_clip_srt(transcript: list[dict], start: float, end: float, path: str | Path) -> Path:

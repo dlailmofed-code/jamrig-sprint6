@@ -1,5 +1,6 @@
 import json
 
+import engine.translation as translation_module
 from engine.dubbing import select_voice
 from engine.translation import prepare_caption_rows, translate_segments
 
@@ -114,6 +115,45 @@ def test_empty_single_item_response_falls_back_to_source_text():
     )
     assert result[0]["text"] == "Empty response source"
     assert result[0]["translated_text"] == "Empty response source"
+
+
+def test_translation_checkpoint_resumes_after_mid_batch_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(translation_module, "TRANSLATION_BATCH_SIZE", 1)
+    checkpoint = tmp_path / "translation.json"
+    rows = [
+        {"start": 0, "end": 1, "text": "First"},
+        {"start": 1, "end": 2, "text": "Second"},
+        {"start": 2, "end": 3, "text": "Third"},
+    ]
+
+    class CrashClient:
+        def __init__(self, crash_on_call=None):
+            self.calls = []
+            self.crash_on_call = crash_on_call
+
+        def chat(self, model, messages, **kwargs):
+            self.calls.append(messages[1]["content"])
+            if self.crash_on_call == len(self.calls):
+                raise RuntimeError("simulated translation crash")
+            text = messages[1]["content"].split(". ", 1)[1]
+            return json.dumps({"translations": [f"{text} translated"]})
+
+    first = CrashClient(crash_on_call=2)
+    try:
+        translate_segments(rows, "ar", client=first, checkpoint_path=checkpoint)
+    except RuntimeError as exc:
+        assert str(exc) == "simulated translation crash"
+    else:
+        raise AssertionError("the fake translator should crash on segment 2")
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    assert list(saved["segments"]) == ["0"]
+
+    second = CrashClient()
+    resumed = translate_segments(rows, "ar", client=second, checkpoint_path=checkpoint)
+    assert second.calls == ["1. Second", "1. Third"]
+    assert [row["translated_text"] for row in resumed] == [
+        "First translated", "Second translated", "Third translated"
+    ]
 
 
 def test_select_voice_matches_arabic_and_english_locale_metadata():
