@@ -40,7 +40,10 @@ from engine.translation import DEFAULT_TRANSLATION_MODEL
 from engine.dubbing import available_voice
 from core.progress import ProgressEvent
 from core.jobs import JobStore
-from core.processes import cancel_managed_processes
+from core.processes import (
+    CancellationRequested, CancellationToken, ManagedProcessRunner,
+    cancel_managed_processes, set_managed_runner,
+)
 
 
 def _format_duration(seconds: float | None) -> str:
@@ -339,9 +342,15 @@ class ProcessingWorker(QObject):
         self.visual_style = visual_style
         self.visual_effect = visual_effect
         self.job_dir: str | None = None
+        self.process_runner = ManagedProcessRunner(CancellationToken.create())
+        self.previous_runner = None
+
+    def cancel(self) -> None:
+        self.process_runner.cancel()
 
     @Slot()
     def run(self) -> None:
+        self.previous_runner = set_managed_runner(self.process_runner)
         def report_progress(event: ProgressEvent) -> None:
             self.progress.emit(event)
             if event.detail:
@@ -359,6 +368,13 @@ class ProcessingWorker(QObject):
                 job_dir=self.job_dir,
             )
             self.succeeded.emit(report)
+        except CancellationRequested as exc:
+            if self.job_dir:
+                try:
+                    JobStore.mark_cancelled(self.job_dir, str(exc))
+                except (OSError, ValueError, KeyError):
+                    pass
+            self.log.emit("تم إلغاء المعالجة؛ يمكن استئناف الوظيفة المحفوظة." if self.language == "ar" else "Processing cancelled; the saved job can be resumed.")
         except Exception as exc:  # Surface processing errors in the UI instead of closing it.
             if self.job_dir:
                 try:
@@ -370,6 +386,7 @@ class ProcessingWorker(QObject):
                     pass
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
+            set_managed_runner(self.previous_runner)
             if self.job_dir:
                 try:
                     JobStore.set_running(self.job_dir, False)
@@ -603,6 +620,7 @@ class MainWindow(QMainWindow):
         self.last_output_dir = ""
         self.job_store = JobStore()
         self.selected_job_dir: Path | None = None
+        self._close_when_finished = False
         self.platform_checks: dict[str, QCheckBox] = {}
         self._build_ui()
         self._apply_language()
@@ -1446,10 +1464,16 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.selected_job_dir = None
         self._refresh_jobs()
+        if self._close_when_finished:
+            self._close_when_finished = False
+            self.close()
 
     def _cancel_processing(self) -> None:
         if self.worker_thread is not None and self.worker_thread.isRunning():
-            cancel_managed_processes()
+            if self.worker is not None:
+                self.worker.cancel()
+            else:
+                cancel_managed_processes()
             self._set_status("جارٍ إلغاء المعالجة…" if self.language == "ar" else "Cancelling processing…")
 
     def _open_output(self) -> None:
@@ -1469,14 +1493,20 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API name
         if self.worker_thread is not None and self.worker_thread.isRunning():
-            QMessageBox.warning(
-                self,
-                TEXT[self.language]["window_title"],
-                "المعالجة ما زالت تعمل. انتظر حتى تنتهي قبل إغلاق التطبيق."
+            answer = QMessageBox.question(
+                self, TEXT[self.language]["window_title"],
+                "المعالجة قيد التشغيل. هل تريد إلغاءها وحفظ الحالة القابلة للاستئناف ثم الإغلاق؟"
                 if self.language == "ar" else
-                "Processing is still running. Wait for it to finish before closing the app.",
+                "Processing is running. Cancel it, save resumable state, and close?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._close_when_finished = True
             event.ignore()
+            self._cancel_processing()
             return
         self._save_settings()
         event.accept()

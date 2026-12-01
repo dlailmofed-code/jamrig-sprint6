@@ -78,3 +78,18 @@ def test_cleanup_rejects_outside_workspace(tmp_path):
     outside.mkdir()
     with pytest.raises(ValueError):
         store.cleanup(outside)
+
+
+def test_cancelled_job_state_is_resumable_and_clears_running_marker(tmp_path):
+    store = JobStore(tmp_path / "jobs")
+    job = store.create(input_path=tmp_path / "source.mp4", config={"output_dir": str(tmp_path / "out")})
+    JobStore.set_running(job, True)
+
+    JobStore.mark_cancelled(job, "CancellationRequested")
+    metadata = JobStore.read_metadata(job)
+
+    assert metadata["status"] == "cancelled"
+    assert metadata["last_error"] == "CancellationRequested"
+    assert not JobStore.is_running(job)
+    assert metadata["input_path"].endswith("source.mp4")
+    assert metadata["config"]["output_dir"].endswith("out")

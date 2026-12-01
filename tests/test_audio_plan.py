@@ -61,7 +61,7 @@ def test_dub_renderer_uses_configurable_gain_and_sidechain_compression(monkeypat
         return SimpleNamespace(returncode=0, stderr="")
 
     monkeypatch.setattr("engine.dubbing.shutil.which", lambda _name: "/usr/bin/ffmpeg")
-    monkeypatch.setattr("engine.dubbing.subprocess.run", fake_run)
+    monkeypatch.setattr("engine.dubbing.run_managed", fake_run)
     plan = build_audio_plan(1, dubbing_enabled=True).to_dict()
     result = render_dubbed_source(source, tmp_path / "dubbed.mp4", [(voice, 1.0, 2.0)], 5.0, audio_plan=plan)
     command = observed["command"]

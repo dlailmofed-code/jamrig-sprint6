@@ -9,6 +9,7 @@ from typing import Any
 from engine.effects import EffectDecision, ffmpeg_video_filters, make_effect_decision, validate_effect_decisions
 from engine.styles import StyleSystem, build_style_system
 from engine.timeline import Timeline
+from core.processes import run_managed
 
 
 def _escape_filter_path(path: str | Path) -> str:
@@ -229,7 +230,7 @@ def render_promo(
         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(output),
     ]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = run_managed(command)
     if result.returncode:
         raise RuntimeError(result.stderr[-4000:])
     return output

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from core.processes import run_managed
+
 import re
 import shutil
-import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -27,7 +28,7 @@ def detect_scene_boundaries(path: str | Path, threshold: float = 0.35) -> list[f
     """Return scene-change timestamps. Always includes 0; FFmpeg remains the source of truth."""
     ffmpeg = _bin("ffmpeg")
     command = [ffmpeg, "-hide_banner", "-i", str(path), "-vf", f"select='gt(scene,{threshold})',showinfo", "-an", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = run_managed(command)
     points = [0.0]
     points.extend(float(x) for x in re.findall(r"pts_time:([0-9.]+)", result.stderr))
     return sorted(set(round(x, 3) for x in points))
@@ -51,7 +52,7 @@ def extract_scene_frames(path: str | Path, scenes: list[Scene], output_dir: str 
     for scene in scenes:
         middle = scene.start + max((scene.end - scene.start) / 2.0, 0.1)
         frame = destination / f"scene_{scene.index:04d}_{middle:.3f}.jpg"
-        subprocess.run([ffmpeg, "-y", "-hide_banner", "-ss", f"{middle:.3f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=768:-2", "-q:v", "3", str(frame)], check=True, capture_output=True)
+        run_managed([ffmpeg, "-y", "-hide_banner", "-ss", f"{middle:.3f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=768:-2", "-q:v", "3", str(frame)])
         scene.frame_path = str(frame)
     return scenes
 

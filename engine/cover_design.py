@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from core.processes import run_managed
+
 import math
 import re
 import shutil
@@ -366,7 +368,7 @@ def render_cover_draft(
             frame_path = Path(handle.name)
         try:
             command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{float(candidate.frame_time):.3f}", "-i", str(source_video), "-frames:v", "1", str(frame_path)]
-            result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=120)
+            result = run_managed(command, timeout=120)
             if result.returncode != 0 or not frame_path.is_file() or frame_path.stat().st_size == 0:
                 detail = (result.stderr or "no still image was produced")[-2000:]
                 raise RuntimeError(f"ffmpeg could not extract cover still: {detail}")

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from core.processes import run_managed
+
 import math
 import random
 import re
 import shutil
 import struct
-import subprocess
 import unicodedata
 import wave
 from pathlib import Path
@@ -232,7 +233,7 @@ def render_censored_source(
         "-t", f"{max(0.1, float(duration)):.3f}", "-movflags", "+faststart", str(output),
     ])
     try:
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = run_managed(command)
         if result.returncode:
             raise RuntimeError(result.stderr[-4000:])
     finally:

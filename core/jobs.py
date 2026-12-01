@@ -129,6 +129,15 @@ class JobStore:
         else:
             marker.unlink(missing_ok=True)
 
+    @classmethod
+    def mark_cancelled(cls, job_dir: str | Path, reason: str = "Cancelled by user") -> None:
+        """Persist a resumable cancellation state and clear the running marker."""
+        metadata = cls.read_metadata(job_dir)
+        metadata["status"] = "cancelled"
+        metadata["last_error"] = reason
+        cls.write_metadata(job_dir, metadata)
+        cls.set_running(job_dir, False)
+
     @staticmethod
     def reclaimable_size(job_dir: str | Path) -> int:
         root = Path(job_dir).resolve()

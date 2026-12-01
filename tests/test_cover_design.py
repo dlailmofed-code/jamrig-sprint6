@@ -134,7 +134,7 @@ def test_renderer_extracts_video_still_with_ffmpeg_using_safe_argument_list(tmp_
         Image.new("RGB", (320, 180), (20, 40, 60)).save(command[-1])
         return SimpleNamespace(returncode=0, stderr="")
 
-    with patch("engine.cover_design.subprocess.run", side_effect=fake_run) as mocked:
+    with patch("engine.cover_design.run_managed", side_effect=fake_run) as mocked:
         result = render_cover_draft(sample_candidate(), output_dir=output_dir, video_path=video, ffmpeg_binary="/usr/bin/ffmpeg", width=640, height=360)
     assert result.is_file()
     mocked.assert_called_once()

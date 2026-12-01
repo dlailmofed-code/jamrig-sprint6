@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from core.processes import run_managed
+
 import shutil
-import subprocess
 import sys
 import wave
 from pathlib import Path
@@ -171,7 +172,7 @@ def render_dubbed_source(
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-t", f"{max(0.1, duration):.3f}", "-movflags", "+faststart", str(output),
     ])
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = run_managed(command)
     if result.returncode:
         raise RuntimeError(result.stderr[-4000:])
     return output

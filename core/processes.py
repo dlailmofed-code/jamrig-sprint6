@@ -50,7 +50,7 @@ class ManagedProcessRunner:
                     self._terminate(process)
                     raise CancellationRequested("Cancellation requested while command was running")
                 try:
-                    returncode = process.wait(timeout=0.1)
+                    process.wait(timeout=0.1)
                     break
                 except subprocess.TimeoutExpired:
                     elapsed += 0.1
@@ -85,16 +85,31 @@ class ManagedProcessRunner:
         except (OSError, subprocess.TimeoutExpired):
             try:
                 process.kill()
-            except OSError:
+                process.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
                 pass
 
 
 _DEFAULT_RUNNER = ManagedProcessRunner()
+_RUNNER_LOCK = threading.Lock()
+
+
+def set_managed_runner(runner: ManagedProcessRunner | None) -> ManagedProcessRunner:
+    """Install a per-job runner and return the previous process-wide runner."""
+    global _DEFAULT_RUNNER
+    with _RUNNER_LOCK:
+        previous = _DEFAULT_RUNNER
+        _DEFAULT_RUNNER = runner or ManagedProcessRunner()
+        return previous
 
 
 def run_managed(command: list[str], **kwargs) -> subprocess.CompletedProcess:
-    return _DEFAULT_RUNNER.run(command, **kwargs)
+    with _RUNNER_LOCK:
+        runner = _DEFAULT_RUNNER
+    return runner.run(command, **kwargs)
 
 
 def cancel_managed_processes() -> None:
-    _DEFAULT_RUNNER.cancel()
+    with _RUNNER_LOCK:
+        runner = _DEFAULT_RUNNER
+    runner.cancel()
