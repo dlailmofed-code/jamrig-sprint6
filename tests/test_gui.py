@@ -3,9 +3,10 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings, QThread, Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.gui import FirstRunSetupDialog, LocalModelManagerWorker, MainWindow, ProcessingWorker, configure_bundled_ffmpeg
+from core.jobs import JobStore
 from core.progress import ProgressEvent, ProgressStage
 
 
@@ -237,3 +238,51 @@ def test_gui_exposes_visual_styles_and_allowlisted_effects():
         settings.remove("visual_effect")
     else:
         settings.setValue("visual_effect", old_effect)
+
+
+def test_resume_restores_all_saved_processing_settings_with_arabic_warning(monkeypatch, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.job_store = JobStore(tmp_path / "jobs")
+    saved = window._current_processing_config()
+    saved.update({
+        "output_dir": str(tmp_path / "saved-output"),
+        "platforms": ["youtube", "instagram"],
+        "resolution": "2K",
+        "transcribe": True,
+        "analyze_scenes": True,
+        "shorts_count": 2,
+        "use_director": True,
+        "vision_model": "qwen3-vl:8b",
+        "logo_enabled": True,
+        "logo_path": str(tmp_path / "logo.png"),
+        "jingle_enabled": True,
+        "jingle_path": str(tmp_path / "jingle.wav"),
+        "caption_language": "ar",
+        "dub_language": "en",
+        "censor_sound": "beep",
+        "censor_words": "term one, term two",
+        "visual_style": "cinematic",
+        "visual_effect": "fade",
+    })
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"video")
+    job = window.job_store.create(input_path=source, config=saved)
+    window._refresh_jobs()
+    window.jobs_list.setCurrentRow(0)
+    window.platform_checks["youtube"].setChecked(True)
+    window.resolution_combo.setCurrentIndex(2)
+    warnings = []
+
+    def confirm(_parent, _title, message, *_args):
+        warnings.append(message)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", confirm)
+    window._resume_selected_job()
+
+    assert window.selected_job_dir == job
+    assert window._current_processing_config() == saved
+    assert len(warnings) == 1 and "إعدادات الواجهة تختلف" in warnings[0]
+    window.close()
+    app.processEvents()

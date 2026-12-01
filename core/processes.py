@@ -4,7 +4,8 @@ import os
 import signal
 import subprocess
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Callable
 
 
 class CancellationRequested(RuntimeError):
@@ -14,6 +15,8 @@ class CancellationRequested(RuntimeError):
 @dataclass
 class CancellationToken:
     _event: threading.Event
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _callbacks: set[Callable[[], None]] = field(default_factory=set)
 
     @classmethod
     def create(cls) -> "CancellationToken":
@@ -21,9 +24,35 @@ class CancellationToken:
 
     def cancel(self) -> None:
         self._event.set()
+        with self._lock:
+            callbacks = tuple(self._callbacks)
+            self._callbacks.clear()
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception:
+                pass
 
     def is_cancelled(self) -> bool:
         return self._event.is_set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._event.wait(timeout)
+
+    def raise_if_cancelled(self) -> None:
+        if self.is_cancelled():
+            raise CancellationRequested("Cancellation requested")
+
+    def add_cancel_callback(self, callback: Callable[[], None]) -> Callable[[], None]:
+        with self._lock:
+            if self._event.is_set():
+                callback()
+                return lambda: None
+            self._callbacks.add(callback)
+        def remove() -> None:
+            with self._lock:
+                self._callbacks.discard(callback)
+        return remove
 
 
 class ManagedProcessRunner:
@@ -107,6 +136,11 @@ def run_managed(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     with _RUNNER_LOCK:
         runner = _DEFAULT_RUNNER
     return runner.run(command, **kwargs)
+
+
+def get_managed_cancellation_token() -> CancellationToken:
+    with _RUNNER_LOCK:
+        return _DEFAULT_RUNNER.token
 
 
 def cancel_managed_processes() -> None:

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import hashlib
 import os
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from core.processes import CancellationRequested, CancellationToken, get_managed_cancellation_token
 
 
 @contextmanager
@@ -112,7 +112,10 @@ def validate_local_model_name(model: str) -> str:
 class OllamaLocalClient:
     """Small stdlib-only client for the Ollama API on this computer."""
 
-    def __init__(self, base_url: str = DEFAULT_OLLAMA_URL, timeout: float = 30.0):
+    def __init__(
+        self, base_url: str = DEFAULT_OLLAMA_URL, timeout: float = 30.0,
+        cancellation_token: CancellationToken | None = None,
+    ):
         parsed = urllib.parse.urlsplit(base_url.rstrip("/"))
         if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise LocalOnlyError("Local-only mode permits Ollama on localhost only.")
@@ -120,8 +123,14 @@ class OllamaLocalClient:
             raise ValueError("Ollama URL must not contain credentials, query, or fragment.")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.cancellation_token = cancellation_token
+
+    def _token(self) -> CancellationToken:
+        return self.cancellation_token or get_managed_cancellation_token()
 
     def _request(self, method: str, route: str, payload: dict | None = None, timeout: float | None = None):
+        token = self._token()
+        token.raise_if_cancelled()
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(
             f"{self.base_url}{route}",
@@ -130,7 +139,8 @@ class OllamaLocalClient:
             method=method,
         )
         try:
-            return urllib.request.urlopen(request, timeout=timeout or self.timeout)
+            response = urllib.request.urlopen(request, timeout=timeout or self.timeout)
+            return _CancellableResponse(response, token)
         except urllib.error.URLError as exc:
             raise RuntimeError(
                 "Ollama is not reachable on this PC. Install/start Ollama, then retry."
@@ -207,11 +217,16 @@ class OllamaLocalClient:
         last_error: Exception | None = None
         for attempt, wait in enumerate((0, 2, 5, 10, 20, 30, 60), 1):
             if wait:
-                time.sleep(wait)
+                if self._token().wait(wait):
+                    raise CancellationRequested("Ollama request cancelled during retry backoff")
+            self._token().raise_if_cancelled()
             try:
                 with self._request("POST", "/api/chat", payload, timeout=timeout) as response:
                     body = json.loads(response.read().decode("utf-8"))
+                self._token().raise_if_cancelled()
                 break
+            except CancellationRequested:
+                raise
             except (RuntimeError, OSError, ValueError) as exc:
                 last_error = exc
         if body is None:
@@ -234,3 +249,37 @@ class OllamaLocalClient:
             return True
         except (OSError, RuntimeError, ValueError):
             return False
+
+
+class _CancellableResponse:
+    def __init__(self, response, token: CancellationToken):
+        self.response = response
+        self.token = token
+        self._remove_callback = lambda: None
+        self._remove_callback = token.add_cancel_callback(self.close)
+
+    @property
+    def status(self):
+        return self.response.status
+
+    def __enter__(self):
+        self.token.raise_if_cancelled()
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+        return False
+
+    def close(self):
+        self._remove_callback()
+        close = getattr(self.response, "close", None)
+        if close:
+            close()
+
+    def read(self, *args, **kwargs):
+        self.token.raise_if_cancelled()
+        return self.response.read(*args, **kwargs)
+
+    def __iter__(self):
+        self.token.raise_if_cancelled()
+        return iter(self.response)

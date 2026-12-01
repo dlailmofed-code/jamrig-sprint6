@@ -1,7 +1,10 @@
 import json
+import threading
+import time
 
 import pytest
 
+from core.processes import CancellationRequested, CancellationToken
 from engine.local_models import LocalOnlyError, OllamaLocalClient, validate_local_model_name
 
 
@@ -107,3 +110,67 @@ def test_model_unload_calls_local_generate_endpoint(monkeypatch):
     assert OllamaLocalClient().unload_model("qwen3-vl:4b") is True
     assert seen["url"] == "http://127.0.0.1:11434/api/generate"
     assert seen["payload"]["keep_alive"] == 0
+
+
+def test_chat_cancellation_closes_in_flight_ollama_response(monkeypatch):
+    token = CancellationToken.create()
+    started = threading.Event()
+    released = threading.Event()
+
+    class BlockingResponse(FakeResponse):
+        def read(self):
+            started.set()
+            released.wait(5)
+            return b'{"message":{"content":"late response"}}'
+
+        def close(self):
+            released.set()
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: BlockingResponse(b""))
+    client = OllamaLocalClient(cancellation_token=token)
+    outcome = []
+
+    def translate():
+        try:
+            client.chat("qwen2.5:3b", [{"role": "user", "content": "hello"}])
+        except CancellationRequested:
+            outcome.append("cancelled")
+
+    worker = threading.Thread(target=translate)
+    worker.start()
+    assert started.wait(1)
+    token.cancel()
+    worker.join(1)
+
+    assert not worker.is_alive()
+    assert outcome == ["cancelled"]
+
+
+def test_chat_cancellation_interrupts_retry_backoff(monkeypatch):
+    token = CancellationToken.create()
+    first_request = threading.Event()
+
+    def unavailable(request, timeout):
+        first_request.set()
+        raise OSError("connection reset")
+
+    monkeypatch.setattr("urllib.request.urlopen", unavailable)
+    client = OllamaLocalClient(cancellation_token=token)
+    outcome = []
+
+    def translate():
+        try:
+            client.chat("qwen2.5:3b", [{"role": "user", "content": "hello"}])
+        except CancellationRequested:
+            outcome.append("cancelled")
+
+    worker = threading.Thread(target=translate)
+    worker.start()
+    assert first_request.wait(1)
+    started = time.monotonic()
+    token.cancel()
+    worker.join(0.5)
+
+    assert not worker.is_alive()
+    assert time.monotonic() - started < 0.5
+    assert outcome == ["cancelled"]

@@ -621,6 +621,7 @@ class MainWindow(QMainWindow):
         self.last_output_dir = ""
         self.job_store = JobStore()
         self.selected_job_dir: Path | None = None
+        self.selected_job_config: dict | None = None
         self._close_when_finished = False
         self.platform_checks: dict[str, QCheckBox] = {}
         self._build_ui()
@@ -963,17 +964,85 @@ class MainWindow(QMainWindow):
         if job is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(job)))
 
+    def _current_processing_config(self) -> dict:
+        return {
+            "output_dir": str(Path(self.output_edit.text()).expanduser().resolve()),
+            "platforms": self._selected_platforms(),
+            "resolution": self.resolution_combo.currentText(),
+            "transcribe": self.transcribe_check.isChecked(),
+            "analyze_scenes": self.scenes_check.isChecked(),
+            "shorts_count": self.shorts_spin.value(),
+            "use_director": self.use_director_check.isChecked(),
+            "vision_url": self.vision_url_edit.text().strip(),
+            "vision_model": self.vision_model_edit.text().strip(),
+            "logo_enabled": self.logo_check.isChecked(),
+            "logo_path": self.logo_edit.text().strip(),
+            "jingle_enabled": self.jingle_check.isChecked(),
+            "jingle_path": self.jingle_edit.text().strip(),
+            "caption_language": self.caption_combo.currentData(),
+            "dub_language": self.dub_combo.currentData(),
+            "censor_sound": self.censor_combo.currentData(),
+            "censor_words": self.censor_words_edit.text().strip(),
+            "visual_style": self.visual_style_combo.currentData(),
+            "visual_effect": self.visual_effect_combo.currentData(),
+            "translation_model": DEFAULT_TRANSLATION_MODEL,
+        }
+
+    def _apply_processing_config(self, config: dict) -> None:
+        if config.get("output_dir"):
+            self.output_edit.setText(str(config["output_dir"]))
+        for key, checkbox in self.platform_checks.items():
+            checkbox.setChecked(key in config.get("platforms", []))
+        if config.get("resolution"):
+            index = self.resolution_combo.findText(str(config["resolution"]))
+            if index >= 0:
+                self.resolution_combo.setCurrentIndex(index)
+        for key, widget in (("transcribe", self.transcribe_check), ("analyze_scenes", self.scenes_check),
+                            ("use_director", self.use_director_check), ("logo_enabled", self.logo_check),
+                            ("jingle_enabled", self.jingle_check)):
+            if key in config:
+                widget.setChecked(bool(config[key]))
+        if "shorts_count" in config:
+            self.shorts_spin.setValue(int(config["shorts_count"]))
+        for key, widget in (("vision_url", self.vision_url_edit), ("vision_model", self.vision_model_edit),
+                            ("logo_path", self.logo_edit), ("jingle_path", self.jingle_edit),
+                            ("censor_words", self.censor_words_edit)):
+            if key in config:
+                widget.setText(str(config[key] or ""))
+        for key, widget in (("caption_language", self.caption_combo), ("dub_language", self.dub_combo),
+                            ("censor_sound", self.censor_combo), ("visual_style", self.visual_style_combo),
+                            ("visual_effect", self.visual_effect_combo)):
+            if key in config:
+                index = widget.findData(config[key])
+                if index >= 0:
+                    widget.setCurrentIndex(index)
+
     def _resume_selected_job(self) -> None:
         job = self._selected_job()
         if job is None:
             return
         try:
             metadata = self.job_store.read_metadata(job)
-            self.selected_job_dir = job
-            self.input_edit.setText(str(Path(metadata["input_path"])))
             config = metadata.get("config", {})
-            if config.get("output_dir"):
-                self.output_edit.setText(str(config["output_dir"]))
+            if not isinstance(config, dict):
+                raise ValueError("إعدادات الوظيفة غير صالحة")
+            current = self._current_processing_config()
+            conflicts = [key for key, value in config.items() if key in current and current[key] != value]
+            missing = [key for key in current if key not in config]
+            if conflicts or missing:
+                answer = QMessageBox.question(
+                    self, TEXT[self.language]["jobs_title"],
+                    "إعدادات الواجهة تختلف عن إعدادات الوظيفة المحفوظة. ستتم استعادة الإعدادات المحفوظة "
+                    "قبل الاستئناف؛ الوظائف القديمة قد لا تحتوي بعض الخيارات، وستبقى تلك الخيارات الحالية. هل تريد المتابعة؟",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+            self.selected_job_dir = job
+            self.selected_job_config = dict(config)
+            self.input_edit.setText(str(Path(metadata["input_path"])))
+            self._apply_processing_config(config)
             self._append_log(f"Resume selected: {job}")
             self._set_status("تم اختيار وظيفة للاستئناف" if self.language == "ar" else "Job selected for resume")
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
@@ -1253,6 +1322,19 @@ class MainWindow(QMainWindow):
 
     def _start_processing(self) -> None:
         text = TEXT[self.language]
+        if self.selected_job_dir is not None:
+            saved_config = self.job_store.read_metadata(self.selected_job_dir).get("config", {})
+            current_config = self._current_processing_config()
+            changed = [key for key, value in saved_config.items()
+                       if key in current_config and current_config[key] != value]
+            if changed:
+                self._apply_processing_config(saved_config)
+                QMessageBox.warning(
+                    self, text["run"],
+                    "تم تغيير إعدادات هذه الوظيفة بعد اختيارها. أُعيدت الآن الإعدادات المحفوظة؛ "
+                    "راجعها ثم اضغط ابدأ مرة أخرى.",
+                )
+                return
         caption_language = self.caption_combo.currentData()
         dub_language = self.dub_combo.currentData()
         censor_sound = self.censor_combo.currentData()
@@ -1350,21 +1432,14 @@ class MainWindow(QMainWindow):
 
         self._save_settings()
         self.last_output_dir = str(output.resolve())
-        config = {
-            "output_dir": str(output.resolve()),
-            "platforms": platforms,
-            "resolution": self.resolution_combo.currentText(),
-            "transcribe": self.transcribe_check.isChecked(),
-            "caption_language": caption_language,
-            "dub_language": dub_language,
-            "translation_model": DEFAULT_TRANSLATION_MODEL,
-        }
+        config = {**self._current_processing_config(), "config_version": 2}
         if self.selected_job_dir is None:
             self.selected_job_dir = self.job_store.create(input_path=source, config=config)
         else:
             metadata = self.job_store.read_metadata(self.selected_job_dir)
             metadata["config"] = config
             self.job_store.write_metadata(self.selected_job_dir, metadata)
+            self.selected_job_config = dict(config)
         self.progress_bar.setValue(0)
         self.log_view.clear()
         self._append_log(text["working"])
@@ -1448,6 +1523,11 @@ class MainWindow(QMainWindow):
         self._set_status(text["done_warn"] if warnings else text["done"])
         self.open_button.setEnabled(Path(self.last_output_dir).is_dir())
         self._update_review_button_state()
+        if report.get("status") == "completed_with_errors":
+            message = report.get("quality_error_message") or "فشل فحص جودة المخرجات؛ احتُفظ بالملفات للمراجعة."
+            self._set_status(text["failed"])
+            QMessageBox.warning(self, text["failed"], f"{message}\n\nالمخرجات محفوظة في:\n{self.last_output_dir}")
+            return
         QMessageBox.information(
             self, text["done"], text["done_details"].format(path=self.last_output_dir)
         )
@@ -1466,6 +1546,7 @@ class MainWindow(QMainWindow):
         self.worker_thread = None
         self.worker = None
         self.selected_job_dir = None
+        self.selected_job_config = None
         self._refresh_jobs()
         if self._close_when_finished:
             self._close_when_finished = False

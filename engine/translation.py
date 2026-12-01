@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from core.checkpoints import CheckpointStore, atomic_write_json
+from core.processes import CancellationRequested
 from core.progress import UnitProgressCallback
 from engine.local_models import DEFAULT_OLLAMA_URL, OllamaLocalClient
 from engine.typography import normalize_caption_text, wrap_caption_text
@@ -157,6 +158,8 @@ def _validate_ollama_translation_model(client: OllamaLocalClient, model: str) ->
     """Fail before translation with a user-actionable Arabic Ollama diagnostic."""
     try:
         installed = client.list_models()
+    except CancellationRequested:
+        raise
     except (OSError, RuntimeError, ValueError) as exc:
         raise RuntimeError(
             "تعذر الاتصال بـ Ollama للترجمة. ثبّت Ollama وشغّله من قائمة ابدأ، "
