@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -202,8 +203,19 @@ class OllamaLocalClient:
         }
         if json_schema is not None:
             payload["format"] = json_schema
-        with self._request("POST", "/api/chat", payload, timeout=timeout) as response:
-            body = json.loads(response.read().decode("utf-8"))
+        body = None
+        last_error: Exception | None = None
+        for attempt, wait in enumerate((0, 2, 5, 10, 20, 30, 60), 1):
+            if wait:
+                time.sleep(wait)
+            try:
+                with self._request("POST", "/api/chat", payload, timeout=timeout) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+                break
+            except (RuntimeError, OSError, ValueError) as exc:
+                last_error = exc
+        if body is None:
+            raise RuntimeError("Ollama did not answer after several retries.") from last_error
         message = body.get("message") or {}
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
