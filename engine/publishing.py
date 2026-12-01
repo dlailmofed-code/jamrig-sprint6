@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 
-PLATFORM_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "platforms.json"
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    return Path(__file__).resolve().parents[1]
+
+
+def _platform_config_path() -> Path:
+    return _resource_root() / "configs" / "platforms.json"
+
+
+PLATFORM_CONFIG = _platform_config_path()
 
 
 def _relative_asset(path: str | Path | None, root: Path) -> str | None:

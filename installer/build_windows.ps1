@@ -47,7 +47,8 @@ try {
     '--noconfirm', '--clean', '--windowed', '--onedir',
     '--name', 'jamrig',
     '--paths', $Repo,
-    '--collect-submodules', 'engine'
+    '--collect-submodules', 'engine',
+    '--add-data', "$Repo\configs;configs"
   )
   if (-not $SkipWhisper) {
     $PyInstallerArgs += @(

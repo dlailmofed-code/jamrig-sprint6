@@ -2,10 +2,27 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
+from engine import publishing
 from engine.publishing import build_platform_packages
+
+
+def test_platform_config_uses_pyinstaller_internal_resource_root(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "_internal"), raising=False)
+
+    assert publishing._resource_root() == tmp_path / "_internal"
+    assert publishing._platform_config_path() == tmp_path / "_internal" / "configs" / "platforms.json"
+
+
+def test_windows_build_passes_configs_as_pyinstaller_data():
+    build_script = Path(__file__).resolve().parents[1] / "installer" / "build_windows.ps1"
+    content = build_script.read_text(encoding="utf-8")
+
+    assert "'--add-data', \"$Repo\\configs;configs\"" in content
 
 
 def test_platform_package_manifest_is_review_only_and_references_local_assets(tmp_path: Path):
