@@ -13,7 +13,8 @@ from core.processes import run_managed
 
 
 def _escape_filter_path(path: str | Path) -> str:
-    return str(Path(path).resolve()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    value = str(Path(path).resolve()).replace("\\", "/")
+    return "".join("\\" + char if char in ":'[],;" else char for char in value)
 
 
 def _subtitle_filter(path: str | Path, style: str) -> str:

@@ -138,7 +138,7 @@ def test_unreviewed_translated_captions_are_not_passed_to_platform_render(tmp_pa
         lambda _info, out, _resolution, _platforms: Path(out) / "manifest.json",
     )
     monkeypatch.setattr(pipeline, "detect_silences", lambda _path: [])
-    monkeypatch.setattr(pipeline, "render_without_silence", lambda _src, out, *_args: Path(out).write_bytes(b"clean"))
+    monkeypatch.setattr(pipeline, "render_without_silence", lambda _src, out, *_args, **_kwargs: Path(out).write_bytes(b"clean"))
     rendered_subtitles = []
 
     def render_platform(_source, output, *_args, subtitle_path=None, **_kwargs):

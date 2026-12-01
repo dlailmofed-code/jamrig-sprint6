@@ -36,6 +36,7 @@ from engine.audio_censor import DEFAULT_CENSOR_TERMS
 from engine.first_run import run_first_run_setup, setup_is_ready
 from engine.local_models import LOCAL_MODEL_CATALOG, OllamaLocalClient
 from engine.pipeline import process_video
+from engine.diagnostics import ffmpeg_preflight
 from engine.translation import DEFAULT_TRANSLATION_MODEL
 from engine.dubbing import available_voice
 from core.progress import ProgressEvent
@@ -172,7 +173,7 @@ TEXT = {
         "instagram": "Instagram Reels رأسي",
         "done_details": "النتائج محفوظة في:\n{path}",
         "doctor_ok": "تم العثور على FFmpeg وFFprobe. يمكنك بدء المعالجة.",
-        "doctor_fail": "لم يتم العثور على: {missing}. ثبّتهما وأضفهما إلى PATH.",
+        "doctor_fail": "فشل فحص FFmpeg/FFprobe: {missing}",
         "overwrite_confirm": "توجد {count} ملفات سابقة بهذا الاسم في مجلد الإخراج. سيستبدلها FFmpeg. هل تريد المتابعة؟",
     },
     "en": {
@@ -291,7 +292,7 @@ TEXT = {
         "instagram": "Instagram Reels vertical",
         "done_details": "Results saved to:\n{path}",
         "doctor_ok": "FFmpeg and FFprobe were found. You can start processing.",
-        "doctor_fail": "Missing: {missing}. Install them and add them to PATH.",
+        "doctor_fail": "FFmpeg/FFprobe preflight failed: {missing}",
         "overwrite_confirm": "{count} existing output file(s) will be overwritten. Continue?",
     },
 }
@@ -1240,11 +1241,12 @@ class MainWindow(QMainWindow):
         }
 
     def _check_tools(self) -> None:
-        missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
         text = TEXT[self.language]
-        if missing:
-            QMessageBox.warning(self, text["checking"], text["doctor_fail"].format(missing=", ".join(missing)))
-            self._append_log(text["doctor_fail"].format(missing=", ".join(missing)))
+        try:
+            ffmpeg_preflight()
+        except RuntimeError as exc:
+            QMessageBox.warning(self, text["checking"], str(exc))
+            self._append_log(text["doctor_fail"].format(missing=exc))
         else:
             QMessageBox.information(self, text["checking"], text["doctor_ok"])
             self._append_log(text["doctor_ok"])
@@ -1282,9 +1284,10 @@ class MainWindow(QMainWindow):
             )
             QMessageBox.warning(self, text["run"], text["voice_missing"].format(language=language_name))
             return
-        missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
-        if missing:
-            QMessageBox.warning(self, text["run"], text["tool_missing"])
+        try:
+            ffmpeg_preflight()
+        except RuntimeError as exc:
+            QMessageBox.warning(self, text["run"], str(exc))
             return
         if self.transcribe_check.isChecked() and importlib.util.find_spec("faster_whisper") is None:
             QMessageBox.warning(self, text["run"], text["whisper_missing"])

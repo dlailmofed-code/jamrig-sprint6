@@ -34,6 +34,7 @@ from engine.vision import VisionAnalyzer
 from core.progress import ProgressCallback, ProgressStage, ProgressTracker
 from core.disk_space import preflight_output_volume
 from core.jobs import JobStore
+from engine.diagnostics import ffmpeg_preflight
 
 
 def _load_transcript(path: Path | None) -> list[dict]:
@@ -135,6 +136,7 @@ def process_video(
                     tracker.complete(active_stage, "Processing complete")
                     completed_stages.add(active_stage)
 
+    ffmpeg_preflight()
     source = Path(input_path).resolve()
     destination = Path(output_dir).resolve()
     if not source.is_file():
@@ -163,6 +165,8 @@ def process_video(
 
     report_progress(3, "probe")
     info = probe_media(source)
+    if transcribe and not info.audio_codec:
+        raise ValueError("لا يحتوي ملف الفيديو على مسار صوتي. ألغِ التفريغ/الترجمة/الدبلجة أو اختر فيديو يحتوي على صوت.")
     if censor_sound != "none" and not info.audio_codec:
         raise ValueError("Audio censoring needs a source video with an audio track.")
     report_progress(8, "manifest")
@@ -180,6 +184,8 @@ def process_video(
     transcribe_error = None
     warnings: list[str] = []
     audio_stream_count = int(getattr(info, "audio_stream_count", 0) or (1 if info.audio_codec else 0))
+    if not info.audio_codec:
+        warnings.append("لا يحتوي الفيديو على مسار صوتي؛ ستتم معالجة الصورة فقط، والتفريغ/الترجمة الصوتية غير متاحين.")
     audio_plan = build_audio_plan(audio_stream_count, dubbing_enabled=False)
     audio_plan_path = write_audio_plan(audio_plan, destination / "audio_plan.json")
     warnings.extend(audio_plan.warnings)
@@ -312,10 +318,10 @@ def process_video(
     elif censor_sound != "none":
         warnings.append("audio_censor_no_matches: no configured words were detected in the transcript")
     report_progress(30, "silence_detect")
-    silences = detect_silences(source)
+    silences = detect_silences(source) if info.audio_codec else []
     clean = destination / f"{source.stem}.clean.mp4"
     report_progress(38, "clean_render")
-    render_without_silence(render_source, clean, info.duration_seconds, silences)
+    render_without_silence(render_source, clean, info.duration_seconds, silences, has_audio=bool(info.audio_codec))
     platform_srt = srt if caption_render_allowed else None
     if srt and caption_rows and caption_render_allowed:
         retimed_srt = destination / f"{source.stem}.captions.clean.srt"

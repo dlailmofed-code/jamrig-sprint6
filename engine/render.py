@@ -32,7 +32,8 @@ def detect_silences(path: str | Path, noise_db: str = "-35dB", min_duration: flo
 
 
 def _escape_filter_path(path: str | Path) -> str:
-    return str(Path(path).resolve()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    value = str(Path(path).resolve()).replace("\\", "/")
+    return "".join("\\" + char if char in ":'[],;" else char for char in value)
 
 
 def _run(command: list[str]) -> None:
@@ -54,10 +55,14 @@ def _keep_ranges(duration: float, silences: list[Silence], padding: float = 0.08
     return [(a, b) for a, b in ranges if b - a > 0.03]
 
 
-def render_without_silence(input_path: str | Path, output_path: str | Path, duration: float, silences: list[Silence], padding: float = 0.08) -> Path:
-    """Cut detected silence from audio and video with a frame-safe concat filter."""
+def render_without_silence(input_path: str | Path, output_path: str | Path, duration: float, silences: list[Silence], padding: float = 0.08, *, has_audio: bool = True) -> Path:
+    """Cut detected silence, or make a video-only clean render when audio is absent."""
     output = Path(output_path).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    if not has_audio:
+        ffmpeg = _bin("ffmpeg")
+        _run([ffmpeg, "-y", "-hide_banner", "-i", str(input_path), "-vf", "format=yuv420p", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-movflags", "+faststart", str(output)])
+        return output
     ranges = _keep_ranges(duration, silences, padding)
     if not ranges:
         raise RuntimeError("Silence detector removed the whole video")

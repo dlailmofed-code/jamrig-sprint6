@@ -9,6 +9,9 @@ class FakeClient:
     def __init__(self):
         self.calls = []
 
+    def list_models(self):
+        return [{"name": "qwen2.5:3b"}]
+
     def chat(self, model, messages, **kwargs):
         self.calls.append((model, messages, kwargs))
         language = "Arabic" if "Arabic" in messages[0]["content"] else "English"
@@ -131,6 +134,9 @@ def test_translation_checkpoint_resumes_after_mid_batch_failure(tmp_path, monkey
             self.calls = []
             self.crash_on_call = crash_on_call
 
+        def list_models(self):
+            return [{"name": "qwen2.5:3b"}]
+
         def chat(self, model, messages, **kwargs):
             self.calls.append(messages[1]["content"])
             if self.crash_on_call == len(self.calls):
@@ -168,3 +174,33 @@ def test_select_voice_matches_arabic_and_english_locale_metadata():
     assert select_voice([english, arabic], "ar") is arabic
     assert select_voice([arabic, english], "en") is english
     assert select_voice([english], "ar") is None
+
+
+def test_translation_checks_ollama_reachability_before_chat_with_arabic_fix():
+    class UnreachableClient(FakeClient):
+        def list_models(self):
+            raise RuntimeError("connection refused")
+
+    client = UnreachableClient()
+    try:
+        translate_segments([{"start": 0, "end": 1, "text": "Hello"}], "ar", client=client)
+    except RuntimeError as exc:
+        assert "Ollama" in str(exc) and "شغّله" in str(exc)
+    else:
+        raise AssertionError("expected actionable Ollama error")
+    assert client.calls == []
+
+
+def test_translation_checks_selected_model_exists_before_chat():
+    class MissingModelClient(FakeClient):
+        def list_models(self):
+            return [{"name": "llama3:8b"}]
+
+    client = MissingModelClient()
+    try:
+        translate_segments([{"start": 0, "end": 1, "text": "Hello"}], "ar", client=client)
+    except RuntimeError as exc:
+        assert "qwen2.5:3b" in str(exc) and "نزّل" in str(exc)
+    else:
+        raise AssertionError("expected missing-model error")
+    assert client.calls == []

@@ -74,6 +74,8 @@ def translate_segments(
     # Preserve speech already in the requested script instead of asking the model to paraphrase it.
     valid = [(index, text) for index, text in valid if text and detect_script(text) != target]
     valid = [(index, text) for index, text in valid if result[index].get("translated_text") is None]
+    if valid:
+        _validate_ollama_translation_model(client, model)
     if progress_callback is not None:
         for index, row in enumerate(result):
             text = str(row.get("text", "")).strip()
@@ -149,6 +151,27 @@ def translate_segments(
                 progress_callback(completed_segments, total_segments, f"{completed_segments} / {total_segments} segments")
     return result
 
+
+
+def _validate_ollama_translation_model(client: OllamaLocalClient, model: str) -> None:
+    """Fail before translation with a user-actionable Arabic Ollama diagnostic."""
+    try:
+        installed = client.list_models()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError(
+            "تعذر الاتصال بـ Ollama للترجمة. ثبّت Ollama وشغّله من قائمة ابدأ، "
+            "ثم أعد المحاولة. التفاصيل: " + str(exc)
+        ) from exc
+    requested = model.strip().casefold()
+    names = {
+        str(item.get("name", item.get("model", ""))).strip().casefold()
+        for item in installed if isinstance(item, dict)
+    }
+    if requested not in names:
+        raise RuntimeError(
+            f"نموذج الترجمة المحلي «{model}» غير مثبت في Ollama. افتح إدارة النماذج في JAMRIG "
+            f"ونزّل {model}، أو اختر نموذجًا مثبتًا ثم أعد المحاولة."
+        )
 
 def _load_translation_checkpoint(
     path: str | Path | None, transcript: list[dict[str, Any]], target: str, model: str,
