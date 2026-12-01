@@ -40,6 +40,7 @@ from engine.translation import DEFAULT_TRANSLATION_MODEL
 from engine.dubbing import available_voice
 from core.progress import ProgressEvent
 from core.jobs import JobStore
+from core.processes import cancel_managed_processes
 
 
 def _format_duration(seconds: float | None) -> str:
@@ -133,6 +134,7 @@ TEXT = {
         "vision_url": "عنوان Ollama المحلي",
         "vision_model": "اسم نموذج الرؤية",
         "run": "ابدأ المعالجة",
+        "cancel": "إلغاء المعالجة",
         "checking": "فحص الأدوات",
         "open_folder": "فتح مجلد النتائج",
         "jobs_title": "الوظائف المحفوظة",
@@ -251,6 +253,7 @@ TEXT = {
         "vision_url": "Local Ollama URL",
         "vision_model": "Vision model name",
         "run": "Start processing",
+        "cancel": "Cancel processing",
         "checking": "Check tools",
         "open_folder": "Open output folder",
         "jobs_title": "Saved jobs",
@@ -823,6 +826,9 @@ class MainWindow(QMainWindow):
         self.run_button = QPushButton()
         self.run_button.setObjectName("runButton")
         self.run_button.clicked.connect(self._start_processing)
+        self.cancel_button = QPushButton()
+        self.cancel_button.clicked.connect(self._cancel_processing)
+        self.cancel_button.setEnabled(False)
         self.doctor_button = QPushButton()
         self.doctor_button.clicked.connect(self._check_tools)
         self.open_button = QPushButton()
@@ -833,6 +839,7 @@ class MainWindow(QMainWindow):
         self.review_button.clicked.connect(self._open_review_dialog)
         self.review_button.setEnabled(False)
         actions.addWidget(self.run_button)
+        actions.addWidget(self.cancel_button)
         actions.addWidget(self.doctor_button)
         actions.addWidget(self.open_button)
         actions.addWidget(self.review_button)
@@ -1024,6 +1031,7 @@ class MainWindow(QMainWindow):
         self.vision_model_label.setText(text["vision_model"])
         self.vision_hint.setText(text["vision_hint"])
         self.run_button.setText(text["run"])
+        self.cancel_button.setText(text["cancel"])
         self.doctor_button.setText(text["checking"])
         self.open_button.setText(text["open_folder"])
         self.jobs_title.setText(text["jobs_title"])
@@ -1341,6 +1349,7 @@ class MainWindow(QMainWindow):
         self._append_log(text["working"])
         self._set_status(text["working"])
         self.run_button.setEnabled(False)
+        self.cancel_button.setEnabled(True)
         self.open_button.setEnabled(False)
 
         self.worker_thread = QThread(self)
@@ -1432,10 +1441,16 @@ class MainWindow(QMainWindow):
     @Slot()
     def _on_worker_finished(self) -> None:
         self.run_button.setEnabled(True)
+        self.cancel_button.setEnabled(False)
         self.worker_thread = None
         self.worker = None
         self.selected_job_dir = None
         self._refresh_jobs()
+
+    def _cancel_processing(self) -> None:
+        if self.worker_thread is not None and self.worker_thread.isRunning():
+            cancel_managed_processes()
+            self._set_status("جارٍ إلغاء المعالجة…" if self.language == "ar" else "Cancelling processing…")
 
     def _open_output(self) -> None:
         if not self.last_output_dir:

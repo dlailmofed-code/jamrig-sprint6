@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from core.processes import run_managed
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ def _bin(name: str) -> str:
 def detect_silences(path: str | Path, noise_db: str = "-35dB", min_duration: float = 0.55) -> list[Silence]:
     ffmpeg = _bin("ffmpeg")
     command = [ffmpeg, "-hide_banner", "-i", str(path), "-af", f"silencedetect=noise={noise_db}:d={min_duration}", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = run_managed(command)
     text = result.stderr
     starts = [float(x) for x in re.findall(r"silence_start: ([0-9.]+)", text)]
     ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", text)]
@@ -35,7 +36,7 @@ def _escape_filter_path(path: str | Path) -> str:
 
 
 def _run(command: list[str]) -> None:
-    completed = subprocess.run(command, capture_output=True, text=True)
+    completed = run_managed(command)
     if completed.returncode:
         raise RuntimeError(completed.stderr[-4000:])
 
