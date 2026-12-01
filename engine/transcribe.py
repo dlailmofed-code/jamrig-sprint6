@@ -52,6 +52,19 @@ def transcribe_to_srt(
         used_device = "cpu"
         used_compute_type = "int8"
     detected_language = None if language in {None, "", "auto"} else language
+    if used_device.lower().startswith("cuda"):
+        try:
+            import numpy as _np
+            _probe_segments, _probe_info = model.transcribe(
+                _np.zeros(16000, dtype=_np.float32), language="en", vad_filter=False
+            )
+            list(_probe_segments)
+        except Exception as probe_exc:
+            fallback_reason = f"{type(probe_exc).__name__}: {probe_exc}"[:500]
+            del model
+            model = WhisperModel(str(model_reference), device="cpu", compute_type="int8")
+            used_device = "cpu"
+            used_compute_type = "int8"
     segments, info = model.transcribe(
         str(input_path), language=detected_language, word_timestamps=True, vad_filter=True
     )

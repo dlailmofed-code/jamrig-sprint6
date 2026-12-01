@@ -145,6 +145,7 @@ def process_video(
     srt = None
     transcript = None
     transcription_meta: dict = {}
+    transcribe_error = None
     warnings: list[str] = []
     audio_stream_count = int(getattr(info, "audio_stream_count", 0) or (1 if info.audio_codec else 0))
     audio_plan = build_audio_plan(audio_stream_count, dubbing_enabled=False)
@@ -162,11 +163,12 @@ def process_video(
                 )
         except RuntimeError as exc:
             warnings.append(str(exc))
+            transcribe_error = str(exc)
     transcript_rows = _load_transcript(transcript)
     if not transcript_rows and (
         caption_language != "source" or dub_language != "none" or censor_sound != "none"
     ):
-        raise RuntimeError("No speech transcript was produced; translation, dubbing, or audio censoring cannot continue.")
+        raise RuntimeError("No speech transcript was produced; translation, dubbing, or audio censoring cannot continue." + (" Reason: " + transcribe_error if transcribe_error else " (Whisper returned no speech segments)"))
     caption_rows = (
         prepare_caption_rows(transcript_rows, caption_language, model=translation_model)
         if transcript_rows else []
