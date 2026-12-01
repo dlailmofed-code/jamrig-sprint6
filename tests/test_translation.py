@@ -73,6 +73,49 @@ def test_translate_segments_reports_each_completed_segment_including_preserved_t
     assert progress[-1] == (2, 2, "2 / 2 segments")
 
 
+def test_malformed_batch_json_falls_back_to_source_text_per_segment():
+    class MalformedBatchClient(FakeClient):
+        def chat(self, model, messages, **kwargs):
+            self.calls.append((model, messages, kwargs))
+            return "not-json" if len(self.calls) == 1 else "{\"unexpected\": true}"
+
+    client = MalformedBatchClient()
+    result = translate_segments(
+        [{"start": 0, "end": 1, "text": "Keep this source"}], "ar", client=client
+    )
+    assert result[0]["text"] == "Keep this source"
+    assert result[0]["translated_text"] == "Keep this source"
+    assert len(client.calls) == 2
+
+
+def test_malformed_single_item_json_falls_back_to_source_text():
+    class MalformedSingleClient(FakeClient):
+        def chat(self, model, messages, **kwargs):
+            self.calls.append((model, messages, kwargs))
+            return "{\"translations\": [" if len(self.calls) == 2 else "{\"bad\": true}"
+
+    client = MalformedSingleClient()
+    result = translate_segments(
+        [{"start": 0, "end": 1, "text": "Single source"}], "ar", client=client
+    )
+    assert result[0]["text"] == "Single source"
+    assert result[0]["translated_text"] == "Single source"
+
+
+def test_empty_single_item_response_falls_back_to_source_text():
+    class EmptySingleClient(FakeClient):
+        def chat(self, model, messages, **kwargs):
+            self.calls.append((model, messages, kwargs))
+            return "" if len(self.calls) == 2 else "{\"translations\": []}"
+
+    client = EmptySingleClient()
+    result = translate_segments(
+        [{"start": 0, "end": 1, "text": "Empty response source"}], "ar", client=client
+    )
+    assert result[0]["text"] == "Empty response source"
+    assert result[0]["translated_text"] == "Empty response source"
+
+
 def test_select_voice_matches_arabic_and_english_locale_metadata():
     class Voice:
         def __init__(self, name, languages):
