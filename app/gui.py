@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTextEdit,
     QVBoxLayout,
@@ -584,7 +585,7 @@ class MainWindow(QMainWindow):
         self._set_status(TEXT[self.language]["ready"])
 
     def _build_ui(self) -> None:
-        self.setMinimumSize(800, 680)
+        self.setMinimumSize(560, 420)
         self.resize(960, 780)
         root = QWidget(self)
         root_layout = QVBoxLayout(root)
@@ -808,7 +809,13 @@ class MainWindow(QMainWindow):
         self.log_view.setMinimumHeight(130)
         root_layout.addWidget(self.log_view, 1)
 
-        self.setCentralWidget(root)
+        root.setObjectName("scrollRoot")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: #f3f6fb; border: none; } QWidget#scrollRoot { background: #f3f6fb; }")
+        scroll.setWidget(root)
+        self.setCentralWidget(scroll)
         self.setStyleSheet("""
             QMainWindow { background: #f3f6fb; }
             QWidget { color: #14243a; font-size: 10pt; }
